@@ -1,0 +1,79 @@
+/* Colors come from palette.ts via --ui-* custom properties. */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--ui-text);
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 24px;
+}
+
+.hud-title h1 {
+  margin: 0;
+  font-size: clamp(28px, 5vw, 56px);
+  letter-spacing: 0.3em;
+  font-weight: 800;
+}
+
+.hud-title p {
+  margin: 4px 0 0;
+  color: var(--ui-textMuted);
+}
+
+.hud-status {
+  align-self: flex-start;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--ui-panel);
+  font-size: 13px;
+  display: grid;
+  gap: 4px;
+}
+
+.hud-status div {
+  display: flex;
+  gap: 12px;
+}
+
+.hud-status dt {
+  width: 64px;
+  color: var(--ui-textMuted);
+}
+
+.hud-status dd {
+  margin: 0;
+  font-family: ui-monospace, monospace;
+}
+
+[data-state='ok'] {
+  color: var(--ui-ok);
+}
+[data-state='warn'] {
+  color: var(--ui-warn);
+}
+[data-state='error'] {
+  color: var(--ui-error);
+}

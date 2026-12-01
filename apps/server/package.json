@@ -1,0 +1,23 @@
+{
+  "name": "@nearshore/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --env dev",
+    "deploy:dev": "wrangler deploy --env dev",
+    "deploy:staging": "wrangler deploy --env staging",
+    "deploy:prod": "wrangler deploy --env prod",
+    "build": "wrangler deploy --env dev --dry-run --outdir dist",
+    "cf-typegen": "wrangler types --env-interface Env",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@nearshore/content": "workspace:*",
+    "@nearshore/shared": "workspace:*",
+    "@nearshore/sim": "workspace:*"
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.1"
+  }
+}

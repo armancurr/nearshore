@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Base config. Always deploy with an explicit --env (dev | staging | prod).
+  "name": "nearshore-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+
+  // Durable Object classes. SQLite-backed from day one (checkpoints, §7.5).
+  // Migrations are append-only: never edit a released tag, add a new one.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MatchDO"] }],
+
+  "vars": { "ENVIRONMENT": "local" },
+  "durable_objects": {
+    "bindings": [{ "name": "MATCH", "class_name": "MatchDO" }]
+  },
+
+  "env": {
+    "dev": {
+      "vars": { "ENVIRONMENT": "dev" },
+      "durable_objects": {
+        "bindings": [{ "name": "MATCH", "class_name": "MatchDO" }]
+      }
+    },
+    "staging": {
+      "vars": { "ENVIRONMENT": "staging" },
+      "durable_objects": {
+        "bindings": [{ "name": "MATCH", "class_name": "MatchDO" }]
+      }
+    },
+    "prod": {
+      "vars": { "ENVIRONMENT": "prod" },
+      "durable_objects": {
+        "bindings": [{ "name": "MATCH", "class_name": "MatchDO" }]
+      }
+    }
+  }
+}

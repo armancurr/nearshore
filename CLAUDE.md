@@ -1,0 +1,45 @@
+# Nearshore: agent guide
+
+First-person multiplayer survival / escape race. **The design source of truth is [docs/game-plan.md](docs/game-plan.md).** Read the relevant section before starting a feature. Track status in [PROGRESS.md](PROGRESS.md).
+
+## Workflow rules
+
+- **One feature per session.** Finish it, play-test it, commit it.
+- **Every phase ends playable.** Don't leave the game in a broken state between commits.
+- **New ideas go into [LATER.md](LATER.md)**, not into the current phase.
+- **Commit after every working feature** (typecheck + tests green first).
+- Update `PROGRESS.md` when a task or phase is done.
+
+## Commands
+
+```sh
+pnpm install
+pnpm dev            # client (Vite, :5173) + server (wrangler dev, :8787)
+pnpm typecheck      # tsc in every workspace (TypeScript 7)
+pnpm test           # vitest across packages/*
+pnpm build          # client bundle + server dry-run bundle
+pnpm deploy:dev     # deploy the Worker to the dev environment
+```
+
+## Layout
+
+| Path | What lives there | Hard rules |
+|---|---|---|
+| `apps/client` | Vite + Three.js client, HUD (HTML/CSS overlay) | No Phaser (§6.1). |
+| `apps/server` | Cloudflare Worker + Durable Objects (`MatchDO`) | Run `pnpm --filter @nearshore/server cf-typegen` after editing `wrangler.jsonc`. DO migrations are append-only. |
+| `packages/shared` | Protocol, message types, constants | Bump `PROTOCOL_VERSION` on any breaking wire change. |
+| `packages/sim` | Deterministic game simulation | **No DOM, Three.js, Cloudflare or `Math.random()`.** Use `createRng(seed)`. Same seed + inputs = same result. |
+| `packages/content` | Typed, zod-validated content definitions (§5.6) | New escape/animal/weapon/item = new definition, not engine code. |
+| `tools/` | Bots, asset scripts | |
+| `supabase/migrations` | Versioned SQL migrations | RLS on every table. |
+| `assets/CREDITS.md` | Third-party asset log | Every asset is recorded here before it's committed. |
+
+Internal packages export TypeScript source directly (`"exports": "./src/index.ts"`); there is no package build step. Imports use explicit `.ts` extensions.
+
+## Conventions
+
+- **Colors:** only in `apps/client/src/theme/palette.ts`. No hex colors in scene, gameplay or CSS. The HUD reads `--ui-*` CSS variables set from the palette.
+- **Art:** one low-poly style (Quaternius is the anchor). Search for free CC0 assets before modeling anything (§8).
+- **Server is authoritative.** Clients send inputs only; never trust the client (§7.6).
+- **Secrets:** the service/secret Supabase key lives only in Worker secrets. `.dev.vars` and `.env*` are gitignored.
+- Strict TS (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`). Prefer small pure functions in `sim` with unit tests.

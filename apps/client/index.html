@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/icon-512.png" />
+    <title>Nearshore</title>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="hud">
+      <div class="hud-title">
+        <h1>NEARSHORE</h1>
+        <p>Eight strangers. One dying world. One seat off the globe.</p>
+      </div>
+      <dl class="hud-status">
+        <div><dt>Server</dt><dd id="server-status">checking…</dd></div>
+        <div><dt>Protocol</dt><dd id="protocol-version"></dd></div>
+        <div><dt>Content</dt><dd id="content-hash"></dd></div>
+      </dl>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
