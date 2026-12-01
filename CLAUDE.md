@@ -43,3 +43,12 @@ Internal packages export TypeScript source directly (`"exports": "./src/index.ts
 - **Server is authoritative.** Clients send inputs only; never trust the client (§7.6).
 - **Secrets:** the service/secret Supabase key lives only in Worker secrets. `.dev.vars` and `.env*` are gitignored.
 - Strict TS (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`). Prefer small pure functions in `sim` with unit tests.
+
+## Environments
+
+| | Dev | Staging | Prod |
+|---|---|---|---|
+| Worker | `nearshore-server-dev` → https://nearshore-server-dev.armanenv.workers.dev | `--env staging` (not deployed yet) | `--env prod` (not deployed yet) |
+| Supabase | `nearshore-dev` (ref `pjgrrfggzkhknrwvtnat`, linked) | TBD | TBD |
+
+The Supabase DB password is in `supabase/.env.local` (gitignored). Client keys are in `apps/client/.env.local` (see `.env.example`).

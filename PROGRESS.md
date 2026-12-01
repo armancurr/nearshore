@@ -2,7 +2,7 @@
 
 Phases from [docs/game-plan.md §10](docs/game-plan.md#10-build-plan-fast-phased).
 
-## Phase 0 — Setup ✅ (done except the Supabase dev project)
+## Phase 0 — Setup ✅
 
 - [x] pnpm monorepo with the §9 structure (`apps/client`, `apps/server`, `packages/{shared,sim,content}`, `tools/`, `supabase/`)
 - [x] Vite 8 + TypeScript 7 + Three.js client with a placeholder grey-box scene
@@ -15,7 +15,8 @@ Phases from [docs/game-plan.md §10](docs/game-plan.md#10-build-plan-fast-phased
 - [x] CI (GitHub Actions): typecheck, tests, build
 - [x] `CLAUDE.md`, `PROGRESS.md`, `LATER.md`, `assets/CREDITS.md`
 - [x] Supabase local config (`supabase/config.toml`, guest sign-in enabled)
-- [ ] Supabase dev project created and linked
+- [x] Supabase dev project `nearshore-dev` (ap-southeast-1) created, linked, auth config pushed; guest sign-in verified
+- [x] GitHub repo: https://github.com/armancurr/nearshore (CI green)
 
 ## Phase 1 — Walk the Island
 
