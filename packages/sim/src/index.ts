@@ -20,5 +20,6 @@ export * from './archipelago.ts';
 export * from './marina.ts';
 export * from './boat.ts';
 export * from './nearshore.ts';
+export * from './places.ts';
 export * from './match-world.ts';
 export * from './room.ts';

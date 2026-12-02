@@ -6,6 +6,8 @@ import { scatterLayer, type ScatterLayer } from './scatter.ts';
 import { ESCAPES_PER_MATCH, planEscapes, siteLayout, type EscapeSiteRule, type SiteLayout } from './escape-sites.ts';
 import type { SpawnPoint, Terrain } from './terrain.ts';
 import type { Archipelago } from './archipelago.ts';
+import { PLACE_KINDS, planPlaces, type Place } from './places.ts';
+import { SUNKEN_POD } from './escape-layouts.ts';
 
 /**
  * Everything solid in a match, built the same way on the server and the
@@ -39,6 +41,8 @@ export interface MatchWorld {
   readonly spawns: readonly SpawnPoint[];
   /** One pier and boat per island that has a fitting beach. */
   readonly marinas: readonly Marina[];
+  /** Huts, outposts and bunkers with loot (§Phase 8). */
+  readonly places: readonly Place[];
   readonly collision: CollisionWorld;
 }
 
@@ -108,26 +112,52 @@ export function createMatchWorld(
   escapeCount = ESCAPES_PER_MATCH,
 ): MatchWorld {
   const sites = planEscapes(archipelago, escapes, archipelago.seed, escapeCount).map((p) => siteLayout(p, archipelago.islands[p.island]!.terrain));
-  const spawns: SpawnPoint[] = [];
-  const clearings: Clearing[] = [];
-  const solids: StaticCylinder[] = [];
-  const boxes: StaticBox[] = sites.flatMap((s) => s.boxes);
   const marinas: Marina[] = [];
   for (const island of archipelago.islands) {
     const layout = planMarina(island.terrain);
-    if (layout) {
-      marinas.push({ island: island.index, layout });
-      boxes.push(...layout.boxes);
-    }
+    if (layout) marinas.push({ island: island.index, layout });
+  }
+  // Places keep away from the escape pads (all slots, used or not), piers, trailheads and the wreck's boardwalk.
+  const avoid: Clearing[] = [];
+  for (const island of archipelago.islands) {
+    avoid.push(...siteClearings(island.terrain), ...spawnPoints(island.terrain).map((s) => ({ x: s.x, z: s.z, radius: 6 })));
+    const lagoon = island.terrain.sites.lagoon;
+    if (lagoon) avoid.push({ x: lagoon.shore.x, z: lagoon.shore.z, radius: 12 });
+  }
+  for (const m of marinas) avoid.push({ x: m.layout.foot.x, z: m.layout.foot.z, radius: 10 });
+  const places = planPlaces(archipelago, avoid);
+
+  const spawns: SpawnPoint[] = [];
+  const clearings: Clearing[] = [];
+  const solids: StaticCylinder[] = [];
+  const boxes: StaticBox[] = [...sites.flatMap((s) => s.boxes), ...marinas.flatMap((m) => m.layout.boxes), ...places.flatMap((p) => p.boxes)];
+  for (const island of archipelago.islands) {
+    const layout = marinas.find((m) => m.island === island.index)?.layout;
     const set = sets.find((s) => s.id === island.vegetation);
     if (!set) throw new Error(`vegetation set "${island.vegetation}" missing from content`);
     const mine = spawnPoints(island.terrain);
     const cleared = [...mine.map((s) => ({ x: s.x, z: s.z, radius: 4 })), ...siteClearings(island.terrain)];
     if (layout) cleared.push({ x: layout.foot.x - layout.dirX * 3, z: layout.foot.z - layout.dirZ * 3, radius: 6 });
+    for (const p of places) {
+      if (p.island !== island.index) continue;
+      const [hx, hz] = PLACE_KINDS[p.kind].half;
+      cleared.push({ x: p.center.x, z: p.center.z, radius: Math.hypot(hx, hz) + 5 });
+    }
+    // Where the wreck's boardwalk lands.
+    for (const site of sites) {
+      if (site.island !== island.index || site.kind !== 'pod' || site.walkwayLength === undefined) continue;
+      const end = site.toWorld({ x: SUNKEN_POD.walkway.x, y: 0, z: SUNKEN_POD.hull.length / 2 + site.walkwayLength });
+      cleared.push({ x: end.x, z: end.z, radius: 6 });
+    }
     spawns.push(...mine);
     clearings.push(...cleared);
     solids.push(...vegetationSolids(island.terrain, set.layers, cleared));
   }
-  const collision = createCollisionWorld(archipelago, archipelago.bound, [...solids, ...sites.flatMap((s) => s.cylinders)], boxes);
-  return { archipelago, sites, clearings, spawns, marinas, collision };
+  const collision = createCollisionWorld(
+    archipelago,
+    archipelago.bound,
+    [...solids, ...sites.flatMap((s) => s.cylinders), ...places.flatMap((p) => p.cylinders)],
+    boxes,
+  );
+  return { archipelago, sites, clearings, spawns, marinas, places, collision };
 }

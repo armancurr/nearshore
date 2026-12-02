@@ -3,6 +3,11 @@ import { content } from '@nearshore/content';
 import { MATCH_DURATION_MS } from '@nearshore/shared';
 import {
   createMatchWorld,
+  CRATE_OPENER,
+  PLACE_KINDS,
+  distributeLoot,
+  guaranteedLoot,
+  rollFaults,
   nearshoreAt,
   nearshoreOrbit,
   disembarkPoint,
@@ -39,6 +44,7 @@ import { createInteraction } from './player/interact.ts';
 import { createEscapes } from './escape/escapes.ts';
 import { createMap } from './hud/map.ts';
 import { createNearshoreShip } from './world/nearshore-ship.ts';
+import { createPlaces } from './world/places.ts';
 
 /** Fixed movement step (the render loop interpolates between steps); one input each. */
 const STEP = CHARACTER_STEP;
@@ -158,6 +164,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   });
   const plantCount = vegetation.reduce((n, v) => n + v.instanceCount, 0);
   scene.add(createPiers(world.marinas, marinaModels));
+  const placesView = createPlaces(world.places, palette, itemModels);
+  scene.add(placesView.group);
   const boats = createBoats(world.marinas, marinaModels, archipelago);
   scene.add(boats.group);
   const avatars = createAvatars(palette);
@@ -167,8 +175,19 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const worldItems = createWorldItemsView(archipelago, itemModels);
   scene.add(worldItems.group);
   const viewmodel = createViewmodel(itemModels);
+  // Loot (§Phase 8): what this match's escapes need is always out there somewhere, the rest is rolled per spot.
+  const repairs = world.sites.flatMap((site) => {
+    const def = content.escapes.find((e) => e.id === site.escape);
+    if (!def) return [];
+    const picked = new Set(rollFaults(def, seed));
+    return def.faults.filter((f) => picked.has(f.id)).map((f) => f.repair);
+  });
+  const lootSpots = world.places.flatMap((p) => p.loot);
+  const tools = new Set([CRATE_OPENER, ...repairs.flatMap((r) => (r.tool ? [r.tool] : []))]);
+  const lootContents = distributeLoot(lootSpots, content.lootTables, guaranteedLoot(repairs), seed, tools);
   const scavenging = createScavenging({
-    islands: archipelago.islands.map((i) => i.terrain),
+    spots: lootSpots,
+    contents: lootContents,
     ground: archipelago,
     items: content.items,
     view: worldItems,
@@ -302,6 +321,39 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
             player.yaw = layout.yaw + yaw;
             player.pitch = 0;
           }
+        },
+        /** Huts, outposts and bunkers: where they are and what their crates and shelves hold. */
+        places: () =>
+          world.places.map((p) => ({ id: p.id, kind: p.kind, island: p.island, ...p.center, loot: p.loot.map((s) => `${s.kind}:${(lootContents.get(s.id) ?? []).join(',')}`) })),
+        /** Stand at place `index`'s door, facing in (or at local `at`). */
+        toPlace: (index = 0, at?: { x: number; y: number; z: number }) => {
+          const p = world.places[index];
+          if (!p) return;
+          const w = p.toWorld(at ?? { x: PLACE_KINDS[p.kind].door, y: 0, z: PLACE_KINDS[p.kind].half[1] + 3 });
+          player.teleport({ x: w.x, y: Math.max(w.y, archipelago.heightAt(w.x, w.z)) + 0.1, z: w.z });
+          player.yaw = p.yaw;
+          player.pitch = -0.1;
+        },
+        /** Stand by loot spot `spot` of place `index`, looking at it. */
+        toLoot: (index = 0, spot = 0) => {
+          const p = world.places[index];
+          const s = p?.loot[spot];
+          if (!p || !s) return;
+          const door = p.toWorld({ x: PLACE_KINDS[p.kind].door, y: 0, z: 0 });
+          const d = Math.hypot(door.x - s.x, door.z - s.z) || 1;
+          const x = s.x + ((door.x - s.x) / d) * 1.3;
+          const z = s.z + ((door.z - s.z) / d) * 1.3;
+          player.teleport({ x, y: p.center.y + 0.1, z });
+          player.yaw = Math.atan2(-(s.x - x), -(s.z - z));
+          player.pitch = Math.atan2(s.y - (p.center.y + PLAYER_MOVEMENT.eyeHeight), 1.3);
+        },
+        /** Park the camera on place `index`, from local `from` looking at its middle. */
+        viewPlace: (index = 0, from = { x: 10, y: 6, z: 12 }, at = { x: 0, y: 1.5, z: 0 }) => {
+          const p = world.places[index];
+          if (!p) return;
+          const a = p.toWorld(from);
+          const b = p.toWorld(at);
+          devCamera = { from: new THREE.Vector3(a.x, a.y, a.z), to: new THREE.Vector3(b.x, b.y, b.z) };
         },
         /** Where the Nearshore is now. */
         ship: () => nearshoreAt(orbit, elapsedMs),
@@ -535,6 +587,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     water.update(camera, sky.lighting, now / 1000);
     for (const v of vegetation) v.update(camera.position, now / 1000);
     grass.update(now / 1000);
+    placesView.update(feet, dt);
     worldItems.update(camera.position);
     if (net) avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS));
 

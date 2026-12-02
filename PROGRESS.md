@@ -36,7 +36,7 @@ Phases from [docs/game-plan.md §10](docs/game-plan.md#10-build-plan-fast-phased
 ## Phase 2 — Scavenge
 
 - [x] Interact (E), pickups, slot-based inventory, HUD: 6-slot hotbar (big items take 2), pick up with E, drop with G, 1–6 / wheel / D-pad to select; rules in `sim/inventory.ts` + `sim/pickups.ts` (aim targeting, drop position, deterministic loose items along trails); items are content definitions with Poly Haven prop scans (`props.glb`, `tools/assets/build-props.ts`) or procedural props, gradient-mapped per item; held item drawn in its own pass (`client/player/viewmodel.ts`); hotbar icons rendered from the models
-- [ ] Crates and wrecks with random loot tables (content definitions) — moved to Phase 8; loose trail items stand in for now
+- [x] Crates and wrecks with random loot tables (content definitions) — done in Phase 8
 - [ ] Readable guide notes — moved to Phase 8; inspect shows what each repair needs meanwhile
 
 ## Phase 3 — First Escape: Summit Space Station ✅
@@ -76,8 +76,9 @@ Re-plan 2026-12-02: build the world solo first (map, escapes, the Nearshore, wor
 
 ## Phase 8 — The World
 
-- [ ] Structures (outposts, ranger huts, docks, bunkers), caves, lagoons
-- [ ] Crates and wrecks with random loot tables (moved from Phase 2)
+- [x] Structures: ranger huts (timber cabin, porch, gable roof, chimney), outposts (two shipping containers under an awning, a radio mast) and concrete bunkers (sandbags, gun slits); seeded per island in `sim/places.ts`, off the trails on level-ish ground, door facing the trail, a plinth into the slope and steps that follow the ground down to it; colliders join the match world, trees are cleared round them; a soft fill light follows the player indoors
+- [ ] Caves, more lagoon dressing, docks
+- [x] Crates with random loot tables: items only lie in deliberate places now (shelves, tables, benches, crates), no trail scatter. Loot tables are content (`content/defs/loot.ts`: chance, rolls, weighted entries); `distributeLoot` puts every part this match's repairs need (plus a spare) and two of each tool on spots first, then rolls each spot's table; tools and the crowbar never go in a locked crate. Crates open with E; military crates are locked and take a crowbar (hold E)
 - [ ] Readable guide notes and part hints (moved from Phase 2)
 
 ## Phase 9 — Weather & Collapse

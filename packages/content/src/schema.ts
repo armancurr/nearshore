@@ -167,6 +167,18 @@ export const EscapeDef = z
   });
 export type EscapeDef = z.infer<typeof EscapeDef>;
 
+/**
+ * A loot table (§Phase 8): what a kind of loot spot can hold. Surfaces (a
+ * table, a shelf) hold one item at `chance`; crates hold `rolls` items.
+ */
+export const LootTableDef = z.object({
+  id: ContentId,
+  chance: z.number().min(0).max(1),
+  rolls: Range.refine(([min]) => Number.isInteger(min) && min >= 0, 'rolls must be whole'),
+  entries: z.array(z.object({ item: ContentId, weight: z.number().positive() })).min(1),
+});
+export type LootTableDef = z.infer<typeof LootTableDef>;
+
 function checkUniqueIds(
   ctx: z.RefinementCtx,
   list: readonly { id: string }[],
@@ -187,6 +199,7 @@ export const ContentBundle = z
     items: z.array(ItemDef),
     vegetationSets: z.array(VegetationSetDef),
     escapes: z.array(EscapeDef).default([]),
+    lootTables: z.array(LootTableDef).default([]),
   })
   .superRefine((bundle, ctx) => {
     checkUniqueIds(ctx, bundle.items, ['items'], 'item');
@@ -200,6 +213,14 @@ export const ContentBundle = z
           if (!itemIds.has(ref)) {
             ctx.addIssue({ code: 'custom', message: `unknown item "${ref}"`, path: ['escapes', e, 'faults', f, 'repair'] });
           }
+        }
+      }
+    }
+    checkUniqueIds(ctx, bundle.lootTables, ['lootTables'], 'loot table');
+    for (const [t, table] of bundle.lootTables.entries()) {
+      for (const [e, entry] of table.entries.entries()) {
+        if (!itemIds.has(entry.item)) {
+          ctx.addIssue({ code: 'custom', message: `unknown item "${entry.item}"`, path: ['lootTables', t, 'entries', e, 'item'] });
         }
       }
     }

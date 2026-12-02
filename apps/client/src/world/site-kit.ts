@@ -144,6 +144,27 @@ export function createSiteKit(layout: StationLayout, palette: Palette, props: It
     return mat;
   };
 
+  const mergeInto = (target: THREE.Group, list: readonly Part[]) => {
+    const byMaterial = new Map<SiteMaterial, THREE.BufferGeometry[]>();
+    for (const part of list) {
+      const same = byMaterial.get(part.material) ?? [];
+      same.push(part.geometry);
+      byMaterial.set(part.material, same);
+    }
+    for (const [key, list] of byMaterial) {
+      // Indexed and non-indexed geometry (extrusions) only merge once all are non-indexed.
+      const mixed = list.some((g) => !g.index);
+      const geometries = mixed ? list.map((g) => (g.index ? g.toNonIndexed() : g)) : list;
+      const merged = mergeGeometries(geometries, false);
+      if (!merged) throw new Error(`could not merge ${key} parts of ${name}`);
+      const mesh = new THREE.Mesh(merged, materialFor(key));
+      mesh.castShadow = key !== 'cable';
+      mesh.receiveShadow = true;
+      mesh.name = `${target.name}:${key}`;
+      target.add(mesh);
+    }
+  };
+
   const kit = {
     group,
     vehicle,
@@ -254,6 +275,14 @@ export function createSiteKit(layout: StationLayout, palette: Palette, props: It
       return object;
     },
 
+    /** Merges the parts into the group, for a structure that isn't an escape (no spots, no vehicle). */
+    finishStatic(): THREE.Group {
+      mergeInto(group, parts);
+      group.remove(vehicle);
+      group.updateMatrixWorld(true);
+      return group;
+    },
+
     /** Merges the parts, adds the spot lamps and returns the site. */
     finish(extra: {
       nozzle: THREE.Vector3;
@@ -262,24 +291,6 @@ export function createSiteKit(layout: StationLayout, palette: Palette, props: It
       update?: (time: number) => void;
       setAllFixed?: (fixed: boolean) => void;
     }): EscapeSite {
-      const mergeInto = (target: THREE.Group, list: readonly Part[]) => {
-        const byMaterial = new Map<SiteMaterial, THREE.BufferGeometry[]>();
-        for (const part of list) {
-          // Built-in geometries are all indexed, so they merge as they are.
-          const same = byMaterial.get(part.material) ?? [];
-          same.push(part.geometry);
-          byMaterial.set(part.material, same);
-        }
-        for (const [key, geometries] of byMaterial) {
-          const merged = mergeGeometries(geometries, false);
-          if (!merged) throw new Error(`could not merge ${key} parts of ${name}`);
-          const mesh = new THREE.Mesh(merged, materialFor(key));
-          mesh.castShadow = key !== 'cable';
-          mesh.receiveShadow = true;
-          mesh.name = `${target.name}:${key}`;
-          target.add(mesh);
-        }
-      };
       mergeInto(group, parts);
       mergeInto(vehicle, vehicleParts);
 

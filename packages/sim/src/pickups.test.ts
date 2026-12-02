@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropPosition, findInteractTarget, scatterLooseItems, type WorldItem } from './pickups.ts';
-import { generateIsland } from './terrain.ts';
+import { dropPosition, findInteractTarget, type WorldItem } from './pickups.ts';
 
 const at = (uid: number, x: number, z: number, y = 0): WorldItem => ({ uid, item: 'x', x, y, z, rotY: 0 });
 const eye = { x: 0, y: 1.6, z: 0 };
@@ -29,29 +28,5 @@ describe('dropPosition', () => {
     expect(p.z).toBeLessThan(0);
     expect(p.x).toBeCloseTo(0);
     expect(p.y).toBe(2);
-  });
-});
-
-describe('scatterLooseItems', () => {
-  const island = generateIsland(7);
-  const pool = [
-    { item: 'a', weight: 1 },
-    { item: 'b', weight: 3 },
-  ];
-  const items = scatterLooseItems(island, { pool, count: 20, firstUid: 100 });
-
-  it('is deterministic', () => {
-    expect(scatterLooseItems(island, { pool, count: 20, firstUid: 100 })).toEqual(items);
-  });
-
-  it('places items on dry land, near trails, with unique uids', () => {
-    expect(items.length).toBeGreaterThan(10);
-    expect(new Set(items.map((i) => i.uid)).size).toBe(items.length);
-    for (const it of items) {
-      expect(it.uid).toBeGreaterThanOrEqual(100);
-      expect(it.y).toBeGreaterThan(0.5);
-      expect(it.y).toBeCloseTo(island.heightAt(it.x, it.z));
-      expect(island.trailDistanceAt(it.x, it.z)).toBeLessThan(4);
-    }
   });
 });
