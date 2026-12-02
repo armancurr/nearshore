@@ -153,7 +153,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
     elapsedMs = Math.min(elapsedMs + dt * 1000 * timeScale, MATCH_DURATION_MS);
     const skyState = skyStateAt(elapsedMs);
-    sky.update(skyState, camera, feet);
+    sky.update(skyState, camera, feet, now / 1000);
     water.update(camera, sky.lighting, now / 1000);
     vegetation.update(camera.position, now / 1000);
 

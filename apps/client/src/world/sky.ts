@@ -15,6 +15,8 @@ interface BlendedKey {
   hemiSky: THREE.Color;
   hemiGround: THREE.Color;
   hemiIntensity: number;
+  cloudLit: THREE.Color;
+  cloudShade: THREE.Color;
 }
 
 function toBlended(k: LightingKey): BlendedKey {
@@ -28,6 +30,8 @@ function toBlended(k: LightingKey): BlendedKey {
     hemiSky: new THREE.Color(k.hemiSky),
     hemiGround: new THREE.Color(k.hemiGround),
     hemiIntensity: k.hemiIntensity,
+    cloudLit: new THREE.Color(k.cloudLit),
+    cloudShade: new THREE.Color(k.cloudShade),
   };
 }
 
@@ -41,6 +45,8 @@ function lerpKey(out: BlendedKey, a: BlendedKey, b: BlendedKey, t: number): Blen
   out.hemiSky.lerpColors(a.hemiSky, b.hemiSky, t);
   out.hemiGround.lerpColors(a.hemiGround, b.hemiGround, t);
   out.hemiIntensity = THREE.MathUtils.lerp(a.hemiIntensity, b.hemiIntensity, t);
+  out.cloudLit.lerpColors(a.cloudLit, b.cloudLit, t);
+  out.cloudShade.lerpColors(a.cloudShade, b.cloudShade, t);
   return out;
 }
 
@@ -64,12 +70,38 @@ const skyFragment = /* glsl */ `
   uniform float uMoonVis;
   uniform vec3 uStarColor;
   uniform float uStars;
+  uniform vec3 uCloudLit;
+  uniform vec3 uCloudShade;
+  uniform float uCloudCover;
+  uniform float uTime;
   varying vec3 vDir;
+
+  float hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0)), f.x), f.y);
+  }
+  float cloudFbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 5; i++) {
+      v += a * valueNoise(p);
+      p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.1;
+      a *= 0.5;
+    }
+    return v;
+  }
 
   void main() {
     vec3 d = normalize(vDir);
     float h = max(d.y, 0.0);
-    vec3 col = mix(uHorizon, uTop, pow(h, 0.55));
+    vec3 col = mix(uHorizon, uTop, pow(h, 0.4));
 
     float sd = dot(d, uSunDir);
     col += uSunColor * (smoothstep(0.9986, 0.9992, sd) * 3.0 + pow(max(sd, 0.0), 48.0) * 0.3) * uSunVis;
@@ -80,6 +112,20 @@ const skyFragment = /* glsl */ `
     vec3 cell = floor(d * 240.0);
     float s = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     col += uStarColor * step(0.9972, s) * uStars * smoothstep(0.02, 0.3, d.y);
+
+    // Clouds: a drifting fbm sheet on a virtual plane above the island.
+    if (d.y > 0.0) {
+      vec2 uv = d.xz / (d.y + 0.08) * 0.9 + vec2(uTime * 0.004, uTime * 0.0015);
+      float n = cloudFbm(uv);
+      float threshold = 1.0 - uCloudCover * 0.75;
+      float cover = smoothstep(threshold - 0.08, threshold + 0.12, n);
+      // Thicker cores are darker underneath; the side facing the sun lights up.
+      float thick = smoothstep(threshold, threshold + 0.35, n);
+      float toSun = pow(max(dot(d, uSunDir), 0.0), 6.0) * uSunVis;
+      vec3 cloud = mix(uCloudLit, uCloudShade, thick * 0.75) + uSunColor * toSun * 0.35;
+      cover *= smoothstep(0.0, 0.12, d.y);
+      col = mix(col, cloud, cover * 0.92);
+    }
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -114,6 +160,10 @@ export function createSky(scene: THREE.Scene, palette: Palette) {
     uMoonVis: { value: 0 },
     uStarColor: { value: new THREE.Color(palette.stars) },
     uStars: { value: 0 },
+    uCloudLit: { value: new THREE.Color() },
+    uCloudShade: { value: new THREE.Color() },
+    uCloudCover: { value: palette.cloudCover },
+    uTime: { value: 0 },
   };
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(1, 32, 16),
@@ -172,8 +222,9 @@ export function createSky(scene: THREE.Scene, palette: Palette) {
     /**
      * @param focus Where the player is: the dome and shadow box follow it.
      * @param camera Used for the underwater check and to center the dome.
+     * @param seconds Wall-clock seconds, for cloud drift.
      */
-    update(state: SkyState, camera: THREE.Camera, focus: THREE.Vector3) {
+    update(state: SkyState, camera: THREE.Camera, focus: THREE.Vector3, seconds: number) {
       const sunY = state.sunDir.y;
       const twilightKey = state.morning ? keys.dawn : keys.dusk;
       lerpKey(scratch, keys.night, twilightKey, smoothstep(-0.25, -0.02, sunY));
@@ -182,6 +233,9 @@ export function createSky(scene: THREE.Scene, palette: Palette) {
 
       uniforms.uTop.value.copy(current.skyTop);
       uniforms.uHorizon.value.copy(current.skyHorizon);
+      uniforms.uCloudLit.value.copy(current.cloudLit);
+      uniforms.uCloudShade.value.copy(current.cloudShade);
+      uniforms.uTime.value = seconds;
       uniforms.uSunDir.value.set(state.sunDir.x, state.sunDir.y, state.sunDir.z);
       uniforms.uMoonDir.value.set(state.moonDir.x, state.moonDir.y, state.moonDir.z);
       uniforms.uSunVis.value = smoothstep(-0.05, 0.02, sunY) * (1 - state.collapse * 0.8);

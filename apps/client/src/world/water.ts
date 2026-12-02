@@ -324,7 +324,7 @@ const FRAGMENT = /* glsl */ `
   #include <fog_pars_fragment>
 
   vec3 skyColor(vec3 dir) {
-    return mix(uSkyHorizon, uSkyTop, pow(max(dir.y, 0.0), 0.55));
+    return mix(uSkyHorizon, uSkyTop, pow(max(dir.y, 0.0), 0.4));
   }
 
   vec2 rippleXY(vec2 uv) {

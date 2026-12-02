@@ -1,10 +1,64 @@
 /**
  * Central palette (§3.1). THE ONLY place colors are defined.
  *
- * Colors are placeholders; the final look is decided in Phase 8. Scene,
- * gameplay and HUD code must read colors from here (or from shared
- * materials/tint uniforms built from here), never hard-code hex values.
+ * Every world color comes from three 4-color swatches chosen for the game
+ * (2026-12-02): one for the sky, one for the land, one for the flora. Colors
+ * below are either a swatch or a `mix()` of two swatches, never a free hex.
+ *
+ * Photo textures (terrain, rock scans, nature-pack foliage) are not tinted
+ * but *gradient-mapped*: their brightness detail is remapped onto a
+ * dark → mid → light ramp built from the swatches, so a mossy rock keeps its
+ * cracks and lichen but comes out in slate and mist, and leaves keep their
+ * veins but come out plum and wine.
+ *
+ * Scene, gameplay and HUD code must read colors from here (or from shared
+ * materials/uniforms built from here), never hard-code hex values.
  */
+
+/** The game's swatches. Use these (or mixes of them) for everything in the world. */
+export const swatches = {
+  /** Sky, clouds, sea, light. */
+  sky: {
+    abyss: '#0b132b',
+    night: '#1c2541',
+    dusk: '#3a506b',
+    glow: '#5bc0be',
+  },
+  /** Ground, sand, rock, boulders. */
+  land: {
+    shadow: '#37353e',
+    slate: '#44444e',
+    clay: '#715a5a',
+    mist: '#d3dad9',
+  },
+  /** Trees, plants, grass, flowers. */
+  flora: {
+    bone: '#f3f4f4',
+    wine: '#853953',
+    plum: '#612d53',
+    char: '#2c2c2c',
+  },
+} as const;
+
+/** Linear blend of two `#rrggbb` colors in sRGB, `t` = 0 → a, 1 → b. */
+export function mix(a: string, b: string, t: number): string {
+  const pa = Number.parseInt(a.slice(1), 16);
+  const pb = Number.parseInt(b.slice(1), 16);
+  let out = 0;
+  for (const shift of [16, 8, 0]) {
+    const ca = (pa >> shift) & 0xff;
+    const cb = (pb >> shift) & 0xff;
+    out |= Math.round(ca + (cb - ca) * t) << shift;
+  }
+  return `#${out.toString(16).padStart(6, '0')}`;
+}
+
+/** Gradient map: a texture's darkest detail → `dark`, average → `mid`, brightest → `light`. */
+export interface Ramp {
+  dark: string;
+  mid: string;
+  light: string;
+}
 
 /** One time-of-day look. The sky driver blends between these. */
 export interface LightingKey {
@@ -19,15 +73,31 @@ export interface LightingKey {
   hemiSky: string;
   hemiGround: string;
   hemiIntensity: number;
+  /** Sunlit tops and shaded bellies of the clouds. */
+  cloudLit: string;
+  cloudShade: string;
 }
 
 export type LightingKeyName = 'dawn' | 'day' | 'dusk' | 'night' | 'collapse';
+
+/** Which ramp a nature-pack or rock-scan material is recolored with. */
+export type VegetationLook =
+  | 'foliage'
+  | 'blossom'
+  | 'conifer'
+  | 'undergrowth'
+  | 'flowers'
+  | 'bark'
+  | 'deadwood'
+  | 'rock';
 
 export interface Palette {
   lighting: Record<LightingKeyName, LightingKey>;
   sunDisc: string;
   moonDisc: string;
   stars: string;
+  /** Cloud cover: 0 = clear, 1 = overcast. */
+  cloudCover: number;
   water: {
     /** Body color of deep water, and of the shallows over sand. */
     deep: string;
@@ -41,26 +111,17 @@ export interface Palette {
     underwater: string;
     underwaterFar: number;
   };
-  /** Terrain colors by height/slope band. */
-  /**
-   * Multiplied into the photo ground textures (white = as photographed), per
-   * terrain layer. `seabed` tints sand below sea level.
-   */
+  /** Gradient maps for the photo ground textures, per terrain layer; `seabed` tints ground below sea level. */
   terrain: {
-    sand: string;
-    grass: string;
-    forest: string;
-    rock: string;
-    trail: string;
+    sand: Ramp;
+    grass: Ramp;
+    forest: Ramp;
+    rock: Ramp;
+    trail: Ramp;
     seabed: string;
   };
-  /** Multiplied into the nature pack's and rock scans' textures; white keeps them as authored. */
-  vegetationTint: {
-    foliage: string;
-    flowers: string;
-    bark: string;
-    rock: string;
-  };
+  /** Gradient maps for the nature pack's and rock scans' textures. */
+  vegetation: Record<VegetationLook, Ramp>;
   /** Procedural grass blades: root → tip gradient, plus a dry variant. */
   grass: {
     root: string;
@@ -84,96 +145,113 @@ export interface Palette {
   };
 }
 
+const { sky, land, flora } = swatches;
+
 export const palette: Palette = {
   lighting: {
     dawn: {
-      skyTop: '#6f7d9c',
-      skyHorizon: '#e9a982',
+      skyTop: sky.night,
+      skyHorizon: mix(sky.glow, sky.dusk, 0.3),
       fogNear: 30,
       fogFar: 210,
-      light: '#ffb37a',
+      light: mix(flora.bone, sky.glow, 0.45),
       lightIntensity: 1.6,
-      hemiSky: '#c9a99a',
-      hemiGround: '#3e342e',
+      hemiSky: mix(sky.glow, sky.dusk, 0.5),
+      hemiGround: land.shadow,
       hemiIntensity: 0.8,
+      cloudLit: mix(sky.glow, flora.bone, 0.35),
+      cloudShade: sky.dusk,
     },
     day: {
-      skyTop: '#8fa9c0',
-      skyHorizon: '#d8cbb8',
+      skyTop: mix(sky.dusk, sky.night, 0.35),
+      skyHorizon: sky.glow,
       fogNear: 50,
       fogFar: 270,
-      light: '#fff1dc',
+      light: mix(flora.bone, sky.glow, 0.15),
       lightIntensity: 2.6,
-      hemiSky: '#dcd5cb',
-      hemiGround: '#4a4036',
+      hemiSky: mix(sky.glow, sky.dusk, 0.3),
+      hemiGround: land.shadow,
       hemiIntensity: 1.1,
+      cloudLit: mix(sky.glow, flora.bone, 0.55),
+      cloudShade: mix(sky.dusk, sky.glow, 0.3),
     },
     dusk: {
-      skyTop: '#4d4f72',
-      skyHorizon: '#de8460',
+      skyTop: sky.abyss,
+      skyHorizon: mix(sky.dusk, sky.glow, 0.45),
       fogNear: 30,
       fogFar: 200,
-      light: '#ff8f5a',
-      lightIntensity: 1.4,
-      hemiSky: '#a98a8a',
-      hemiGround: '#352b28',
+      light: sky.glow,
+      lightIntensity: 1.3,
+      hemiSky: sky.dusk,
+      hemiGround: sky.abyss,
       hemiIntensity: 0.65,
+      cloudLit: mix(sky.glow, flora.wine, 0.35),
+      cloudShade: sky.night,
     },
     night: {
-      skyTop: '#070b16',
-      skyHorizon: '#1c2638',
+      skyTop: sky.abyss,
+      skyHorizon: sky.night,
       fogNear: 8,
       fogFar: 120,
-      light: '#9fb6e0',
+      light: mix(sky.dusk, sky.glow, 0.5),
       lightIntensity: 0.55,
-      hemiSky: '#3a4a66',
-      hemiGround: '#141210',
+      hemiSky: sky.dusk,
+      hemiGround: sky.abyss,
       hemiIntensity: 0.45,
+      cloudLit: mix(sky.dusk, sky.night, 0.4),
+      cloudShade: sky.abyss,
     },
     collapse: {
-      skyTop: '#140907',
-      skyHorizon: '#5e2616',
+      skyTop: sky.abyss,
+      skyHorizon: mix(flora.wine, sky.abyss, 0.3),
       fogNear: 8,
       fogFar: 110,
-      light: '#ff9a6a',
+      light: mix(flora.wine, flora.bone, 0.35),
       lightIntensity: 0.5,
-      hemiSky: '#6a3a2a',
-      hemiGround: '#1a0e0a',
+      hemiSky: flora.plum,
+      hemiGround: sky.abyss,
       hemiIntensity: 0.45,
+      cloudLit: flora.wine,
+      cloudShade: sky.abyss,
     },
   },
-  sunDisc: '#fff4e0',
-  moonDisc: '#dfe6f2',
-  stars: '#e8ecf5',
+  sunDisc: flora.bone,
+  moonDisc: land.mist,
+  stars: mix(flora.bone, sky.glow, 0.25),
+  cloudCover: 0.45,
   water: {
-    deep: '#0b3442',
-    shallow: '#4f9f93',
-    scatter: '#4fbf9f',
-    foam: '#eef3ef',
+    deep: sky.abyss,
+    shallow: sky.glow,
+    scatter: sky.glow,
+    foam: flora.bone,
     clarity: 0.2,
-    underwater: '#1f4248',
+    underwater: sky.night,
     underwaterFar: 28,
   },
   terrain: {
-    sand: '#ffffff',
-    grass: '#ffffff',
-    forest: '#ffffff',
-    rock: '#ffffff',
-    trail: '#ffffff',
-    seabed: '#8c9a8a',
+    sand: { dark: land.clay, mid: mix(land.clay, land.mist, 0.55), light: land.mist },
+    grass: { dark: land.shadow, mid: land.slate, light: land.clay },
+    forest: { dark: land.shadow, mid: land.clay, light: mix(land.clay, land.mist, 0.35) },
+    rock: { dark: land.shadow, mid: mix(land.slate, land.clay, 0.4), light: mix(land.slate, land.mist, 0.7) },
+    trail: { dark: land.slate, mid: mix(land.clay, land.mist, 0.4), light: land.mist },
+    seabed: mix(land.mist, sky.dusk, 0.4),
   },
-  vegetationTint: {
-    foliage: '#ffffff',
-    flowers: '#ffffff',
-    bark: '#ffffff',
-    rock: '#ffffff',
+  vegetation: {
+    foliage: { dark: flora.plum, mid: flora.wine, light: mix(flora.wine, flora.bone, 0.35) },
+    blossom: { dark: flora.plum, mid: flora.wine, light: flora.bone },
+    conifer: { dark: flora.char, mid: flora.plum, light: flora.wine },
+    undergrowth: { dark: flora.plum, mid: flora.wine, light: mix(flora.wine, flora.bone, 0.3) },
+    flowers: { dark: flora.wine, mid: mix(flora.wine, flora.bone, 0.5), light: flora.bone },
+    bark: { dark: flora.char, mid: mix(flora.char, flora.plum, 0.45), light: mix(flora.plum, flora.bone, 0.25) },
+    deadwood: { dark: flora.char, mid: mix(flora.char, flora.bone, 0.45), light: flora.bone },
+    rock: { dark: land.shadow, mid: mix(land.slate, land.mist, 0.25), light: mix(land.slate, land.mist, 0.7) },
   },
   grass: {
-    root: '#34451c',
-    mid: '#5c7c2a',
-    tip: '#a6bc5c',
-    dryRoot: '#5a5430',
-    dryTip: '#c4b474',
+    root: flora.plum,
+    mid: flora.wine,
+    tip: mix(flora.wine, flora.bone, 0.45),
+    dryRoot: mix(flora.char, flora.plum, 0.5),
+    dryTip: mix(flora.bone, flora.wine, 0.2),
   },
   ash: '#8d8680',
   ember: '#ff6a2b',

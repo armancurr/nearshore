@@ -4,7 +4,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { VegetationCategory, VegetationSetDef } from '@nearshore/content';
 import { scatterLayer, type Terrain } from '@nearshore/sim';
 import type { StaticCylinder } from '../physics/physics.ts';
-import type { Palette } from '../theme/palette.ts';
+import type { Palette, VegetationLook } from '../theme/palette.ts';
+import { rampColors, RECOLOR_GLSL, textureStats } from './recolor.ts';
 
 /**
  * Instanced vegetation (§6.4): Stylized Nature MegaKit plants, photoscanned
@@ -129,13 +130,18 @@ export function buildVegetation(
     let mat = materials.get(key);
     if (!mat) {
       mat = source.clone();
+      let recolor: Recolor | null = null;
       if (!part.keepVertexColors) {
         // The pack's COLOR_0 holds masks for its own engine shaders (wind, AO),
         // not albedo; multiplying it in turns some foliage red.
         mat.vertexColors = false;
-        mat.color.set(tintFor(source.name, palette));
+        mat.color.set(1, 1, 1);
+        if (mat.map) {
+          const ramp = rampColors(palette.vegetation[lookFor(source.name)]);
+          recolor = { dark: ramp[0], mid: ramp[1], light: ramp[2], stats: textureStats(mat.map) };
+        }
       }
-      applyTreatment(mat, TREATMENT[category], time);
+      applyTreatment(mat, TREATMENT[category], time, recolor);
       materials.set(key, mat);
     }
     return mat;
@@ -245,25 +251,65 @@ export function buildVegetation(
   };
 }
 
-function tintFor(materialName: string, palette: Palette): string {
-  const t = palette.vegetationTint;
-  if (/flower/i.test(materialName)) return t.flowers;
-  if (/bark/i.test(materialName)) return t.bark;
-  if (/rock/i.test(materialName)) return t.rock;
-  return t.foliage;
+/** Which palette ramp a nature-pack or rock-scan material gets, by material name. */
+function lookFor(materialName: string): VegetationLook {
+  if (/rock|boulder/i.test(materialName)) return 'rock';
+  if (/flower/i.test(materialName)) return 'flowers';
+  if (/bark_deadtree/i.test(materialName)) return 'deadwood';
+  if (/bark/i.test(materialName)) return 'bark';
+  if (/pine/i.test(materialName)) return 'conifer';
+  if (/twistedtree/i.test(materialName)) return 'blossom';
+  if (/^leaves$/i.test(materialName)) return 'undergrowth';
+  return 'foliage';
+}
+
+interface Recolor {
+  dark: THREE.Color;
+  mid: THREE.Color;
+  light: THREE.Color;
+  stats: THREE.Vector2;
 }
 
 /**
  * The shared vegetation shader treatment: wind sway and a grow-in fade at the
- * edge of the draw distance, applied in world space per instance.
+ * edge of the draw distance, applied in world space per instance, plus the
+ * palette gradient map on the albedo texture (when `recolor` is given).
  */
-function applyTreatment(material: THREE.MeshStandardMaterial, t: Treatment, time: { value: number }): void {
+function applyTreatment(
+  material: THREE.MeshStandardMaterial,
+  t: Treatment,
+  time: { value: number },
+  recolor: Recolor | null,
+): void {
   const fadeEnd = t.drawDistance;
   const fadeStart = t.drawDistance * 0.8;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time;
     shader.uniforms.uWind = { value: t.wind };
     shader.uniforms.uFade = { value: new THREE.Vector2(fadeStart, fadeEnd) };
+    if (recolor) {
+      shader.uniforms.uRampDark = { value: recolor.dark };
+      shader.uniforms.uRampMid = { value: recolor.mid };
+      shader.uniforms.uRampLight = { value: recolor.light };
+      shader.uniforms.uLumaStats = { value: recolor.stats };
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform vec3 uRampDark;
+          uniform vec3 uRampMid;
+          uniform vec3 uRampLight;
+          uniform vec2 uLumaStats;
+          ${RECOLOR_GLSL}`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          /* glsl */ `#ifdef USE_MAP
+            vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+            diffuseColor *= vec4(recolor(sampledDiffuseColor.rgb, uRampDark, uRampMid, uRampLight, uLumaStats), sampledDiffuseColor.a);
+          #endif`,
+        );
+    }
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -290,5 +336,5 @@ function applyTreatment(material: THREE.MeshStandardMaterial, t: Treatment, time
         gl_Position = projectionMatrix * mvPosition;`,
       );
   };
-  material.customProgramCacheKey = () => 'nearshore-vegetation';
+  material.customProgramCacheKey = () => (recolor ? 'nearshore-vegetation-recolor' : 'nearshore-vegetation');
 }

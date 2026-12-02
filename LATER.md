@@ -16,6 +16,6 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Terrain LOD: lower-resolution chunks in the distance (today 820k terrain triangles, culled per 64 m chunk).
 - Realistic vegetation to match the terrain: grass and rocks are realistic now, but trees, bushes, ferns and flowers are still the stylized nature kit; look for CC0 realistic trees and plants.
 - Rock variety: tilt boulders to the slope, add cliff/outcrop scans (Poly Haven `rock_face_*`, `coast_rocks_*`) on steep faces and at the shore.
-- Final world colors: the user will send a palette to apply in unorthodox ways ("out of this world"); terrain tints, grass gradient, sky and fog all already come from `palette.ts`.
+- Palette follow-ups: reflect the clouds in the sea, give the HUD (`palette.ui`) and the collapse ash/ember accents colors from the swatches.
 - Trail details: wooden steps or signposts at trailheads and junctions, ruts and puddles, trail-side rocks.
 - Distant-terrain look: macro color texture or satellite-style albedo so the island reads well from the summit and from boats.

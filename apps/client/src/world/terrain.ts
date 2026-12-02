@@ -10,6 +10,7 @@ import {
   type Terrain,
 } from '@nearshore/sim';
 import type { Palette } from '../theme/palette.ts';
+import { luminanceStats, rampColors, RECOLOR_GLSL, type LuminanceStats } from './recolor.ts';
 
 /**
  * Realistic terrain (§3.1): the sim heightmap rendered as smooth-shaded chunks
@@ -20,6 +21,7 @@ import type { Palette } from '../theme/palette.ts';
  * trail goes where (from height, slope, the vegetation forest field and the
  * trail distance field). The shader then blends the layers by their height
  * maps, so pebbles and rock poke through grass instead of fading into it.
+ * Each layer's photo is gradient-mapped onto its palette ramp (recolor.ts).
  */
 
 export const TERRAIN_LAYERS = ['sand', 'grass', 'forest', 'rock', 'trail'] as const;
@@ -49,16 +51,20 @@ export interface TerrainTextures {
   albedo: THREE.DataArrayTexture;
   /** RG = normal XY, B = height. */
   normal: THREE.DataArrayTexture;
+  /** Per layer: albedo brightness stats for gradient mapping. */
+  stats: LuminanceStats[];
 }
 
 export async function loadTerrainTextures(
   renderer: THREE.WebGLRenderer,
   baseUrl: string = TERRAIN_TEXTURE_URL,
 ): Promise<TerrainTextures> {
+  const stats: LuminanceStats[] = [];
   const load = async (kind: 'albedo' | 'normal', colorSpace: THREE.ColorSpace) => {
     const layers = await Promise.all(
       TERRAIN_LAYERS.map((layer) => loadPixels(`${baseUrl}${layer}_${kind}.webp`)),
     );
+    if (kind === 'albedo') stats.push(...layers.map((pixels) => luminanceStats(pixels, 7)));
     const layerBytes = TEXTURE_SIZE * TEXTURE_SIZE * 4;
     const data = new Uint8Array(layerBytes * layers.length);
     layers.forEach((pixels, i) => data.set(pixels, i * layerBytes));
@@ -79,7 +85,7 @@ export async function loadTerrainTextures(
     load('albedo', THREE.SRGBColorSpace),
     load('normal', THREE.NoColorSpace),
   ]);
-  return { albedo, normal };
+  return { albedo, normal, stats };
 }
 
 /** Decodes an image to raw RGBA, bottom row first (GL texture convention). */
@@ -224,13 +230,16 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
 
 function createTerrainMaterial(textures: TerrainTextures, palette: Palette): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
-  const tints = TERRAIN_LAYERS.map((layer) => new THREE.Color(palette.terrain[layer]));
+  const ramps = TERRAIN_LAYERS.map((layer) => rampColors(palette.terrain[layer]));
   const uniforms = {
     uTerrainAlbedo: { value: textures.albedo },
     uTerrainNormal: { value: textures.normal },
     uTerrainTile: { value: TERRAIN_LAYERS.map((l) => LOOK[l].tile) },
     uTerrainRoughness: { value: TERRAIN_LAYERS.map((l) => LOOK[l].roughness) },
-    uTerrainTint: { value: tints },
+    uRampDark: { value: ramps.map((r) => r[0]) },
+    uRampMid: { value: ramps.map((r) => r[1]) },
+    uRampLight: { value: ramps.map((r) => r[2]) },
+    uLumaStats: { value: textures.stats },
     uSeabedTint: { value: new THREE.Color(palette.terrain.seabed) },
     uSeaLevel: { value: SEA_LEVEL },
   };
@@ -275,7 +284,11 @@ uniform sampler2DArray uTerrainAlbedo;
 uniform sampler2DArray uTerrainNormal;
 uniform float uTerrainTile[5];
 uniform float uTerrainRoughness[5];
-uniform vec3 uTerrainTint[5];
+uniform vec3 uRampDark[5];
+uniform vec3 uRampMid[5];
+uniform vec3 uRampLight[5];
+uniform vec2 uLumaStats[5];
+${RECOLOR_GLSL}
 uniform vec3 uSeabedTint;
 uniform float uSeaLevel;
 varying vec4 vSplat;
@@ -384,7 +397,7 @@ vec3 terrainN = vec3(0.0);
 float terrainRough = 0.0;
 for (int i = 0; i < 5; i++) {
   float b = sc[i] / max(total, 1e-4);
-  terrainAlbedo += ts[i].albedo * uTerrainTint[i] * b;
+  terrainAlbedo += recolor(ts[i].albedo, uRampDark[i], uRampMid[i], uRampLight[i], uLumaStats[i]) * b;
   terrainN += ts[i].normal * b;
   terrainRough += uTerrainRoughness[i] * b;
 }
