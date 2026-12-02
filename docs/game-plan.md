@@ -147,7 +147,7 @@ Weapons serve two purposes, and their placement reflects that:
 ### 6.1 Client
 
 - **Rendering:** Three.js + Vite + TypeScript
-- **Physics (client):** Rapier (`@dimforge/rapier3d-compat`), used for the kinematic character controller, prediction and local effects
+- **Physics (client):** the kinematic character controller lives in `packages/sim` (heightmap + static cylinders/boxes, §7.4), so client prediction runs exactly the server's code. Rapier was used until Phase 4 and can come back for purely local effects (debris, ragdolls) if needed
 - **Input / player controls:** a small custom input layer built on the **Pointer Lock API, keyboard events and the Gamepad API**, with an action-mapping table (`move`, `look`, `jump`, `sprint`, `interact`, `attack`, `mount`, …) so keys are rebindable and gamepad support comes for free.
 - **HUD and menus:** HTML/CSS overlay (optionally a light UI library such as Preact) on top of the Three.js canvas.
 

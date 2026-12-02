@@ -10,3 +10,8 @@ export * from './trails.ts';
 export * from './inventory.ts';
 export * from './pickups.ts';
 export * from './escapes.ts';
+export * from './collision.ts';
+export * from './character.ts';
+export * from './summit-station.ts';
+export * from './match-world.ts';
+export * from './room.ts';

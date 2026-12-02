@@ -4,8 +4,9 @@ import { contentHash } from '@nearshore/content';
 export { MatchDO } from './match-do.ts';
 
 /**
- * Edge Worker (§7.2). Phase 0: health check plus a dev-only Durable Object
- * smoke test. Auth, rate limits and matchmaking routing arrive in Phase 4.
+ * Edge Worker (§7.2): health check and, outside staging/prod, open dev routes
+ * into named matches. Auth, rate limits, tickets and the Matchmaker come next
+ * in Phase 4.
  */
 export default {
   async fetch(request, env): Promise<Response> {
@@ -23,6 +24,13 @@ export default {
         time: Date.now(),
       };
       return json(body);
+    }
+
+    // Dev-only (no auth or matchmaking yet): join a named match, e.g. /match/test/ws.
+    const join = url.pathname.match(/^\/match\/([\w-]{1,64})\/ws$/);
+    if (join && env.ENVIRONMENT !== 'prod' && env.ENVIRONMENT !== 'staging') {
+      if (request.headers.get('Upgrade') !== 'websocket') return json({ ok: false, error: 'expected_websocket' }, 426);
+      return env.MATCH.get(env.MATCH.idFromName(join[1]!)).fetch(request);
     }
 
     // Dev-only: confirms the Match Durable Object binding works end to end.
