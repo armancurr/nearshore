@@ -19,7 +19,10 @@ pnpm typecheck      # tsc in every workspace (TypeScript 7)
 pnpm test           # vitest across packages/*
 pnpm build          # client bundle + server dry-run bundle
 pnpm deploy:dev     # deploy the Worker to the dev environment
+pnpm --filter @nearshore/tools-assets nature <pack/glTF>   # rebuild nature.glb (tools/assets/README.md)
 ```
+
+Play-test URL options: `?seed=N` (island), `?t=M` (start minute). `F3` stats, `[`/`]` clock speed; dev console has `nearshore.teleport(x, z)` / `nearshore.setMinute(m)`.
 
 ## Layout
 

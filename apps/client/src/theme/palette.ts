@@ -5,20 +5,53 @@
  * gameplay and HUD code must read colors from here (or from shared
  * materials/tint uniforms built from here), never hard-code hex values.
  */
-export interface Palette {
-  sky: string;
-  fog: string;
+
+/** One time-of-day look. The sky driver blends between these. */
+export interface LightingKey {
+  skyTop: string;
+  /** Horizon color; fog uses the same color so distance fades into the sky. */
+  skyHorizon: string;
   fogNear: number;
   fogFar: number;
-  sun: string;
-  sunIntensity: number;
+  /** Color/intensity of the directional light (the sun by day, the moon by night). */
+  light: string;
+  lightIntensity: number;
   hemiSky: string;
   hemiGround: string;
   hemiIntensity: number;
-  water: string;
-  /** Terrain height gradient, low → high. */
-  terrain: { shore: string; low: string; high: string; peak: string };
-  foliageTint: string;
+}
+
+export type LightingKeyName = 'dawn' | 'day' | 'dusk' | 'night' | 'collapse';
+
+export interface Palette {
+  lighting: Record<LightingKeyName, LightingKey>;
+  sunDisc: string;
+  moonDisc: string;
+  stars: string;
+  water: {
+    surface: string;
+    opacity: number;
+    /** Fog color/range when the camera is underwater. */
+    underwater: string;
+    underwaterFar: number;
+  };
+  /** Terrain colors by height/slope band. */
+  terrain: {
+    seabed: string;
+    sand: string;
+    low: string;
+    high: string;
+    rock: string;
+    peak: string;
+  };
+  /** Multiplied into the nature pack's textures; white keeps them as authored. */
+  vegetationTint: {
+    foliage: string;
+    flowers: string;
+    bark: string;
+    rock: string;
+    mushroom: string;
+  };
   /** Ending-world accents: ash, embers, cracked-ground glow. */
   ash: string;
   ember: string;
@@ -26,6 +59,8 @@ export interface Palette {
     text: string;
     textMuted: string;
     panel: string;
+    overlay: string;
+    crosshair: string;
     ok: string;
     warn: string;
     error: string;
@@ -33,24 +68,95 @@ export interface Palette {
 }
 
 export const palette: Palette = {
-  sky: '#c9b8a6',
-  fog: '#c9b8a6',
-  fogNear: 40,
-  fogFar: 260,
-  sun: '#ffd9b0',
-  sunIntensity: 2.2,
-  hemiSky: '#d8cfc4',
-  hemiGround: '#4a4036',
-  hemiIntensity: 1.1,
-  water: '#3f6f76',
-  terrain: { shore: '#c8b48a', low: '#5f7a3e', high: '#4b5a34', peak: '#7a746c' },
-  foliageTint: '#5a7d3a',
+  lighting: {
+    dawn: {
+      skyTop: '#6f7d9c',
+      skyHorizon: '#e9a982',
+      fogNear: 30,
+      fogFar: 210,
+      light: '#ffb37a',
+      lightIntensity: 1.6,
+      hemiSky: '#c9a99a',
+      hemiGround: '#3e342e',
+      hemiIntensity: 0.8,
+    },
+    day: {
+      skyTop: '#8fa9c0',
+      skyHorizon: '#d8cbb8',
+      fogNear: 50,
+      fogFar: 270,
+      light: '#fff1dc',
+      lightIntensity: 2.6,
+      hemiSky: '#dcd5cb',
+      hemiGround: '#4a4036',
+      hemiIntensity: 1.1,
+    },
+    dusk: {
+      skyTop: '#4d4f72',
+      skyHorizon: '#de8460',
+      fogNear: 30,
+      fogFar: 200,
+      light: '#ff8f5a',
+      lightIntensity: 1.4,
+      hemiSky: '#a98a8a',
+      hemiGround: '#352b28',
+      hemiIntensity: 0.65,
+    },
+    night: {
+      skyTop: '#070b16',
+      skyHorizon: '#1c2638',
+      fogNear: 8,
+      fogFar: 120,
+      light: '#9fb6e0',
+      lightIntensity: 0.55,
+      hemiSky: '#3a4a66',
+      hemiGround: '#141210',
+      hemiIntensity: 0.45,
+    },
+    collapse: {
+      skyTop: '#140907',
+      skyHorizon: '#5e2616',
+      fogNear: 8,
+      fogFar: 110,
+      light: '#ff9a6a',
+      lightIntensity: 0.5,
+      hemiSky: '#6a3a2a',
+      hemiGround: '#1a0e0a',
+      hemiIntensity: 0.45,
+    },
+  },
+  sunDisc: '#fff4e0',
+  moonDisc: '#dfe6f2',
+  stars: '#e8ecf5',
+  water: {
+    surface: '#3f6f76',
+    opacity: 0.85,
+    underwater: '#1f4248',
+    underwaterFar: 28,
+  },
+  terrain: {
+    seabed: '#5f6450',
+    sand: '#c8b48a',
+    low: '#5f7a3e',
+    high: '#4b5a34',
+    rock: '#6f6a62',
+    peak: '#8a847b',
+  },
+  vegetationTint: {
+    foliage: '#ffffff',
+    flowers: '#ffffff',
+    bark: '#ffffff',
+    rock: '#ffffff',
+    mushroom: '#ffffff',
+  },
   ash: '#8d8680',
   ember: '#ff6a2b',
   ui: {
     text: '#f4efe8',
     textMuted: '#c8c0b6',
     panel: 'rgba(20, 18, 16, 0.55)',
+    overlay: 'rgba(14, 12, 10, 0.62)',
+    crosshair: 'rgba(244, 239, 232, 0.85)',
     ok: '#8fd18a',
     warn: '#f2c46b',
     error: '#ff7a6b',

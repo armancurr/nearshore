@@ -1,0 +1,175 @@
+import * as THREE from 'three';
+import { content } from '@nearshore/content';
+import { MATCH_DURATION_MS } from '@nearshore/shared';
+import { findSpawnPoint, generateIsland, PLAYER_MOVEMENT, skyStateAt } from '@nearshore/sim';
+import { InputManager } from './input/input.ts';
+import { createPhysics } from './physics/physics.ts';
+import { PlayerController } from './player/controller.ts';
+import type { Hud } from './hud/hud.ts';
+import { palette } from './theme/palette.ts';
+import { createSky } from './world/sky.ts';
+import { createTerrainMesh } from './world/terrain.ts';
+import { buildVegetation, loadNatureModels } from './world/vegetation.ts';
+import { createWater } from './world/water.ts';
+
+/** Fixed physics step (the render loop interpolates between steps). */
+const STEP = 1 / 60;
+const MAX_FRAME = 0.1;
+/** Debug time scales, cycled with [ and ]. */
+const TIME_SCALES = [1, 5, 20, 60] as const;
+
+export interface GameOptions {
+  seed: number;
+  /** Match minute to start at (debug: jump straight to dusk or night). */
+  startMinute: number;
+}
+
+/** Reads `?seed=` and `?t=` (start minute) from the URL. */
+export function optionsFromUrl(search = window.location.search): GameOptions {
+  const params = new URLSearchParams(search);
+  const seed = Number.parseInt(params.get('seed') ?? '', 10);
+  const minute = Number.parseFloat(params.get('t') ?? '');
+  return {
+    seed: Number.isFinite(seed) ? seed >>> 0 : 1,
+    startMinute: Number.isFinite(minute) ? Math.min(30, Math.max(0, minute)) : 0,
+  };
+}
+
+/**
+ * Phase 1 single-player sandbox: one island, a first-person controller and the
+ * 30-minute match clock driving day and night.
+ */
+export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: GameOptions) {
+  hud.setLoading('Generating island…');
+  const terrain = generateIsland(options.seed);
+  const spawn = findSpawnPoint(terrain, options.seed);
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1500);
+
+  const sky = createSky(scene, palette);
+  const water = createWater(palette);
+  scene.add(water.mesh);
+  scene.add(createTerrainMesh(terrain, palette));
+
+  hud.setLoading('Loading vegetation…');
+  const set = content.vegetationSets.find((s) => s.id === 'jungle');
+  if (!set) throw new Error('vegetation set "jungle" missing from content');
+  const vegetation = buildVegetation(terrain, set, await loadNatureModels(), palette, {
+    clearings: [{ x: spawn.x, z: spawn.z, radius: 3 }],
+  });
+  scene.add(vegetation.group);
+
+  hud.setLoading('Starting physics…');
+  const physics = await createPhysics(terrain, vegetation.solids);
+  // Face the middle of the island.
+  const player = new PlayerController(physics, spawn, Math.atan2(spawn.x, spawn.z));
+
+  const input = new InputManager(canvas);
+  canvas.addEventListener('click', () => void input.requestPointerLock());
+  document.getElementById('overlay')?.addEventListener('click', () => void input.requestPointerLock());
+  input.onActiveChange((active) => hud.setPlaying(active));
+  hud.setPlaying(false);
+
+  const resize = () => {
+    const { clientWidth: w, clientHeight: h } = canvas;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  window.addEventListener('resize', resize);
+  resize();
+
+  let elapsedMs = options.startMinute * 60_000;
+
+  if (import.meta.env.DEV) {
+    // Dev console helpers: nearshore.teleport(x, z), nearshore.setMinute(12), …
+    Object.assign(window, {
+      nearshore: {
+        terrain,
+        player,
+        teleport: (x: number, z: number, yaw = player.yaw, pitch = 0) => {
+          player.teleport({ x, y: terrain.heightAt(x, z), z });
+          player.yaw = yaw;
+          player.pitch = pitch;
+        },
+        setMinute: (minute: number) => {
+          elapsedMs = minute * 60_000;
+        },
+      },
+    });
+  }
+  let timeScaleIndex = 0;
+  let accumulator = 0;
+  let last = performance.now();
+  let fps = 60;
+  const feet = new THREE.Vector3();
+  const zero = { x: 0, y: 0 };
+
+  renderer.setAnimationLoop(() => {
+    const now = performance.now();
+    const dt = Math.min((now - last) / 1000, MAX_FRAME);
+    last = now;
+    fps = THREE.MathUtils.lerp(fps, 1 / Math.max(dt, 1e-4), 0.05);
+
+    input.poll();
+    if (input.pressed('pause')) input.release();
+    if (input.pressed('debugOverlay')) hud.toggleDebug();
+    if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
+    if (input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
+    const timeScale = TIME_SCALES[timeScaleIndex]!;
+
+    const look = input.consumeLook(dt);
+    player.addLook(look.yaw, look.pitch);
+
+    accumulator += dt;
+    while (accumulator >= STEP) {
+      player.fixedStep(STEP, {
+        move: input.active ? input.move() : zero,
+        sprint: input.held('sprint'),
+        jump: input.consume('jump'),
+      });
+      accumulator -= STEP;
+    }
+
+    player.renderPosition(accumulator / STEP, feet);
+    camera.position.set(feet.x, feet.y + PLAYER_MOVEMENT.eyeHeight, feet.z);
+    camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+
+    elapsedMs = Math.min(elapsedMs + dt * 1000 * timeScale, MATCH_DURATION_MS);
+    const skyState = skyStateAt(elapsedMs);
+    sky.update(skyState, camera, feet);
+    water.follow(camera);
+    vegetation.update(camera.position, now / 1000);
+
+    renderer.render(scene, camera);
+    hud.setClock(elapsedMs, timeScale);
+
+    if (hud.debugVisible) {
+      const info = renderer.info.render;
+      hud.setDebug(
+        [
+          `${fps.toFixed(0)} fps · ${info.calls} calls · ${(info.triangles / 1e6).toFixed(2)}M tris`,
+          `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · ${player.mode}${player.grounded || player.mode === 'swim' ? '' : ' (air)'} · ${player.speed.toFixed(1)} m/s`,
+          `hour ${skyState.hour.toFixed(2)} · daylight ${skyState.daylight.toFixed(2)} · collapse ${skyState.collapse.toFixed(2)}`,
+          `seed ${options.seed} · ${vegetation.instanceCount} plants · ${vegetation.solids.length} solids`,
+        ].join('\n'),
+      );
+    }
+  });
+
+  return {
+    dispose() {
+      renderer.setAnimationLoop(null);
+      window.removeEventListener('resize', resize);
+      input.dispose();
+      renderer.dispose();
+    },
+  };
+}
