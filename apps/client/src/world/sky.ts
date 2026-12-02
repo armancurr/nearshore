@@ -157,9 +157,18 @@ export function createSky(scene: THREE.Scene, palette: Palette) {
   scene.add(light, light.target);
 
   const lightDir = new THREE.Vector3();
+  /** Current sky and light, for materials that shade themselves (the sea). */
+  const lighting = {
+    skyTop: uniforms.uTop.value,
+    skyHorizon: uniforms.uHorizon.value,
+    lightDir,
+    lightColor: new THREE.Color(),
+    ambient: new THREE.Color(),
+  };
 
   return {
     light,
+    lighting,
     /**
      * @param focus Where the player is: the dome and shadow box follow it.
      * @param camera Used for the underwater check and to center the dome.
@@ -192,6 +201,8 @@ export function createSky(scene: THREE.Scene, palette: Palette) {
       light.color.copy(current.light);
       light.intensity = current.lightIntensity * fade;
       light.visible = light.intensity > 0.001;
+      lighting.lightColor.copy(light.color).multiplyScalar(light.intensity);
+      lighting.ambient.copy(hemi.color).multiplyScalar(hemi.intensity);
 
       // Shadow box follows the player, snapped to whole meters to limit shimmer.
       light.target.position.set(Math.round(focus.x), Math.round(focus.y), Math.round(focus.z));

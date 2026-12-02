@@ -39,6 +39,15 @@ describe('scatterLayer', () => {
     }
   });
 
+  it('sinks bigger instances deeper with sinkScale', () => {
+    const sunk = scatterLayer(island, { ...trees, sinkScale: 0.25 }, 0);
+    expect(sunk.length).toBe(placements.length);
+    sunk.forEach((p, i) => {
+      expect(p.x).toBe(placements[i]!.x);
+      expect(p.y).toBeCloseTo(placements[i]!.y - 0.25 * p.scale, 5);
+    });
+  });
+
   it('honors model weights', () => {
     const weighted = scatterLayer(island, { ...trees, weights: [8, 1, 1] }, 0);
     const share = weighted.filter((p) => p.model === 0).length / weighted.length;

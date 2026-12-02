@@ -7,7 +7,8 @@ import type { StaticCylinder } from '../physics/physics.ts';
 import type { Palette } from '../theme/palette.ts';
 
 /**
- * Instanced vegetation (§6.4) from the Stylized Nature MegaKit.
+ * Instanced vegetation (§6.4): Stylized Nature MegaKit plants, photoscanned
+ * rocks and procedural grass.
  *
  * Every vegetation category gets one shared rendering treatment (§3.1): draw
  * distance with a grow-in fade, shadow range and wind sway. Instances are
@@ -39,6 +40,8 @@ const RESTREAM_DISTANCE = 3;
 const SHADOW_ONLY_LAYER = 1;
 
 export const NATURE_URL = `${import.meta.env.BASE_URL}assets/nature/nature.glb`;
+/** Photoscanned rocks (tools/assets/build-rocks.ts): same layout, one root node per rock. */
+export const ROCKS_URL = `${import.meta.env.BASE_URL}assets/rocks/rocks.glb`;
 
 export interface ModelPart {
   geometry: THREE.BufferGeometry;
@@ -247,7 +250,6 @@ function tintFor(materialName: string, palette: Palette): string {
   if (/flower/i.test(materialName)) return t.flowers;
   if (/bark/i.test(materialName)) return t.bark;
   if (/rock/i.test(materialName)) return t.rock;
-  if (/mushroom/i.test(materialName)) return t.mushroom;
   return t.foliage;
 }
 

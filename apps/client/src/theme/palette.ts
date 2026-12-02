@@ -29,8 +29,14 @@ export interface Palette {
   moonDisc: string;
   stars: string;
   water: {
-    surface: string;
-    opacity: number;
+    /** Body color of deep water, and of the shallows over sand. */
+    deep: string;
+    shallow: string;
+    /** Light scattered through backlit wave crests. */
+    scatter: string;
+    foam: string;
+    /** How fast the water turns opaque with depth (per meter of view path). */
+    clarity: number;
     /** Fog color/range when the camera is underwater. */
     underwater: string;
     underwaterFar: number;
@@ -48,13 +54,12 @@ export interface Palette {
     trail: string;
     seabed: string;
   };
-  /** Multiplied into the nature pack's textures; white keeps them as authored. */
+  /** Multiplied into the nature pack's and rock scans' textures; white keeps them as authored. */
   vegetationTint: {
     foliage: string;
     flowers: string;
     bark: string;
     rock: string;
-    mushroom: string;
   };
   /** Procedural grass blades: root → tip gradient, plus a dry variant. */
   grass: {
@@ -141,8 +146,11 @@ export const palette: Palette = {
   moonDisc: '#dfe6f2',
   stars: '#e8ecf5',
   water: {
-    surface: '#3f6f76',
-    opacity: 0.85,
+    deep: '#0b3442',
+    shallow: '#4f9f93',
+    scatter: '#4fbf9f',
+    foam: '#eef3ef',
+    clarity: 0.2,
     underwater: '#1f4248',
     underwaterFar: 28,
   },
@@ -159,7 +167,6 @@ export const palette: Palette = {
     flowers: '#ffffff',
     bark: '#ffffff',
     rock: '#ffffff',
-    mushroom: '#ffffff',
   },
   grass: {
     root: '#34451c',

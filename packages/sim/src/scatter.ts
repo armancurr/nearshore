@@ -24,6 +24,8 @@ export interface ScatterLayer {
   readonly scale: readonly [number, number];
   /** How far to sink the model into the ground, so bases never float on slopes. */
   readonly sink: number;
+  /** Extra sink as a fraction of the instance scale (0 if omitted). */
+  readonly sinkScale?: number | undefined;
   /** Keep instances at least this far from a trail centerline, in meters. */
   readonly trailClearance: number;
   /**
@@ -101,13 +103,14 @@ export function scatterLayer(terrain: Terrain, layer: ScatterLayer, layerIndex: 
       }
       if (keep >= p) continue;
 
+      const scale = lerp(layer.scale[0], layer.scale[1], scl);
       out.push({
         model: pickModel(pick),
         x,
-        y: h - layer.sink,
+        y: h - layer.sink - (layer.sinkScale ?? 0) * scale,
         z,
         rotY: rot * Math.PI * 2,
-        scale: lerp(layer.scale[0], layer.scale[1], scl),
+        scale,
       });
     }
   }

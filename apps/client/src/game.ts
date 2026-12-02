@@ -10,7 +10,7 @@ import { palette } from './theme/palette.ts';
 import { createSky } from './world/sky.ts';
 import { createTerrainMesh, loadTerrainTextures } from './world/terrain.ts';
 import { createGrassModels } from './world/grass.ts';
-import { buildVegetation, loadNatureModels } from './world/vegetation.ts';
+import { buildVegetation, loadNatureModels, ROCKS_URL } from './world/vegetation.ts';
 import { createWater } from './world/water.ts';
 
 /** Fixed physics step (the render loop interpolates between steps). */
@@ -55,19 +55,20 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1500);
 
   const sky = createSky(scene, palette);
-  const water = createWater(palette);
+  const water = createWater(terrain, palette);
   scene.add(water.mesh);
 
   hud.setLoading('Loading terrain and vegetation…');
-  const [terrainTextures, natureModels] = await Promise.all([
+  const [terrainTextures, natureModels, rockModels] = await Promise.all([
     loadTerrainTextures(renderer),
     loadNatureModels(),
+    loadNatureModels(ROCKS_URL),
   ]);
   scene.add(createTerrainMesh(terrain, terrainTextures, palette));
 
   const set = content.vegetationSets.find((s) => s.id === 'jungle');
   if (!set) throw new Error('vegetation set "jungle" missing from content');
-  const models = new Map([...natureModels, ...createGrassModels(palette)]);
+  const models = new Map([...natureModels, ...rockModels, ...createGrassModels(palette)]);
   const vegetation = buildVegetation(terrain, set, models, palette, {
     clearings: [{ x: spawn.x, z: spawn.z, radius: 3 }],
   });
@@ -153,7 +154,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     elapsedMs = Math.min(elapsedMs + dt * 1000 * timeScale, MATCH_DURATION_MS);
     const skyState = skyStateAt(elapsedMs);
     sky.update(skyState, camera, feet);
-    water.follow(camera);
+    water.update(camera, sky.lighting, now / 1000);
     vegetation.update(camera.position, now / 1000);
 
     renderer.render(scene, camera);

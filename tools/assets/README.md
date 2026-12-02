@@ -25,3 +25,17 @@ Downloads the CC0 ground textures listed in `build-terrain.ts` (`LAYERS`: Poly H
 - `<layer>_normal.webp`: OpenGL normal XY in RG and the height map in B (near-lossless, so the packed channels stay separate).
 
 The client loads them into two texture arrays (`apps/client/src/world/terrain.ts`, `TERRAIN_LAYERS` order). To swap a layer's texture, change its entry in `LAYERS`, rebuild, and update `assets/CREDITS.md`.
+
+## Rocks
+
+```sh
+pnpm --filter @nearshore/tools-assets rocks
+```
+
+Downloads the Poly Haven rock scans listed in `build-rocks.ts` (`ROCKS`, 1K glTF) into `tools/assets/.cache/models/` and writes `apps/client/public/assets/rocks/rocks.glb`:
+
+- Multi-rock sets are split into one root node per rock (`rock_moss_set_01_1`, …); single scans keep their id (`boulder_01`).
+- Each rock is simplified to its triangle budget (the scans are 5k–66k triangles) and normalized to a **1 m footprint**, centered, resting on y = 0, so a vegetation layer's `scale` is the rock's width in meters.
+- Sources with `pebbleTriangles` also get a very low-poly `<name>_pebble` copy for small scattered stones.
+
+The vegetation system loads `rocks.glb` next to `nature.glb`; content layers refer to rocks by node name.

@@ -293,7 +293,8 @@ Schema changes go through versioned migrations in `supabase/migrations/`.
 
 | Need | Candidate | License |
 |---|---|---|
-| Trees, plants, rocks, vegetation | Quaternius **Stylized Nature MegaKit** (110+ models, glTF) | CC0 |
+| Trees, plants, vegetation | Quaternius **Stylized Nature MegaKit** (110+ models, glTF) | CC0 |
+| Rocks, boulders, pebbles | **Poly Haven** photoscanned rock models (`tools/assets/build-rocks.ts`) | CC0 |
 | Houses, huts, village buildings | Quaternius **Medieval Village MegaKit** (300+ modular, grid-snapping pieces); KayKit packs as backup | CC0 |
 | Stations, labs, bunkers, sci-fi interiors | Quaternius **Modular Sci-Fi MegaKit** (270+ models, glTF), **Sci-Fi Essentials Kit** | CC0 |
 | Horses and farm animals | Quaternius **LowPoly Animated Animals** (includes animations: idle, walk, run, jump, death) | CC0 |
@@ -339,7 +340,7 @@ nearshore/
 
 ### Phase 1 — Walk the Island (1–2 weeks)
 - Input layer (pointer lock, keyboard, gamepad, action mapping) and first-person controller (walk, sprint, jump, look), Rapier physics
-- One island: eroded heightmap terrain with PBR ground textures, trails from the beach to the peaks, water plane, instanced vegetation from the Stylized Nature MegaKit, fog
+- One island: eroded heightmap terrain with PBR ground textures, trails from the beach to the peaks, sea shader (swell, shore foam, depth color), instanced vegetation (Stylized Nature MegaKit, Poly Haven rock scans, procedural grass), fog
 - Day/night cycle on a 30-minute match clock
 - **Done when:** you can explore a dense island from dawn to night
 

@@ -52,6 +52,8 @@ export const VegetationLayerDef = z.object({
   scale: Range.refine(([min]) => min > 0, 'scale must be positive'),
   /** How far to sink the model into the ground, in meters. */
   sink: z.number().min(0).default(0.1),
+  /** Extra sink as a fraction of the instance scale, so big rocks don't float on slopes. */
+  sinkScale: z.number().min(0).max(1).default(0),
   /** Keep instances this far from trail centerlines, in meters (0 = may grow on trails). */
   trailClearance: z.number().min(0).max(12).default(2.5),
   /** 0 = spread evenly, 1 = grow in drifts and groves with bare gaps between. */

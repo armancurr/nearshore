@@ -5,9 +5,12 @@ Check the license on the asset's own page; CC0 is preferred.
 
 | Asset | Source | Author | License | URL | Added |
 |---|---|---|---|---|---|
-| Stylized Nature MegaKit (Standard, 53 of 68 models: trees, bushes, grass, flowers, rocks, pebbles, mushrooms) → `apps/client/public/assets/nature/nature.glb` | Quaternius | Quaternius | CC0 1.0 | https://quaternius.com/packs/stylizednaturemegakit.html | 2026-12-02 |
+| Stylized Nature MegaKit (Standard, 37 of 68 models: trees, bushes, plants, grass, flowers) → `apps/client/public/assets/nature/nature.glb` | Quaternius | Quaternius | CC0 1.0 | https://quaternius.com/packs/stylizednaturemegakit.html | 2026-12-02 |
 | Sand 03 (terrain sand layer) → `apps/client/public/assets/terrain/sand_*.webp` | Poly Haven | Charlotte Baglioni | CC0 1.0 | https://polyhaven.com/a/sand_03 | 2026-12-02 |
 | Grass004 (terrain grass layer) → `apps/client/public/assets/terrain/grass_*.webp` | ambientCG | ambientCG (Lennart Demes) | CC0 1.0 | https://ambientcg.com/view?id=Grass004 | 2026-12-02 |
 | Brown Mud Leaves 01 (terrain forest floor layer) → `apps/client/public/assets/terrain/forest_*.webp` | Poly Haven | Rob Tuytel | CC0 1.0 | https://polyhaven.com/a/brown_mud_leaves_01 | 2026-12-02 |
 | Lichen Rock (terrain rock layer) → `apps/client/public/assets/terrain/rock_*.webp` | Poly Haven | Rico Cilliers | CC0 1.0 | https://polyhaven.com/a/lichen_rock | 2026-12-02 |
 | Rocky Trail (terrain trail layer) → `apps/client/public/assets/terrain/trail_*.webp` | Poly Haven | Amal Kumar | CC0 1.0 | https://polyhaven.com/a/rocky_trail | 2026-12-02 |
+| Rock Moss Set 01 (boulders) → `apps/client/public/assets/rocks/rocks.glb` | Poly Haven | Kless Gyzen | CC0 1.0 | https://polyhaven.com/a/rock_moss_set_01 | 2026-12-02 |
+| Rock Moss Set 02 (boulders, stones, pebbles) → `apps/client/public/assets/rocks/rocks.glb` | Poly Haven | Kless Gyzen | CC0 1.0 | https://polyhaven.com/a/rock_moss_set_02 | 2026-12-02 |
+| Boulder 01 (boulders) → `apps/client/public/assets/rocks/rocks.glb` | Poly Haven | Rico Cilliers | CC0 1.0 | https://polyhaven.com/a/boulder_01 | 2026-12-02 |

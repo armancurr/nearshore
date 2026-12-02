@@ -28,8 +28,8 @@ import {
 import { MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 
-/** Models we don't use yet are skipped to keep the download small. */
-const SKIP = /^(RockPath_|Petal_)/;
+/** Skipped: models we don't use (rocks and pebbles come from rocks.glb). */
+const SKIP = /^(RockPath_|Petal_|Mushroom_|Rock_|Pebble_)/;
 
 const OUT = resolve(import.meta.dirname, '../../apps/client/public/assets/nature/nature.glb');
 

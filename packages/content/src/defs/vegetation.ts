@@ -4,8 +4,9 @@ import type { VegetationSetDef } from '../schema.ts';
 const range = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}_${i + 1}`);
 
 /**
- * Phase 1 jungle island flora, all from the Quaternius Stylized Nature MegaKit
- * (free tier). Phase 6 adds per-island sets (rocky, mangrove, …) that reuse the
+ * Phase 1 jungle island flora: plants and trees from the Quaternius Stylized
+ * Nature MegaKit (free tier), photoscanned rocks from Poly Haven (rocks.glb)
+ * and procedural grass. Phase 6 adds per-island sets (rocky, mangrove, …) that reuse the
  * same categories and therefore the same rendering treatment (§3.1).
  */
 export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
@@ -72,19 +73,39 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
         collider: { radius: 0.45, height: 5 },
       },
       {
+        // Photoscanned rocks (rocks.glb, Poly Haven). Models are normalized to
+        // a 1 m footprint, so `scale` is the rock's width in meters.
         id: 'boulders',
         category: 'rock',
         clumping: 0.5,
         patchScale: 30,
         trailClearance: 3.2,
-        models: range('Rock_Medium', 3),
-        density: 0.12,
+        models: [...range('rock_moss_set_01', 6), ...range('rock_moss_set_02', 7), 'boulder_01'],
+        weights: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3],
+        density: 0.18,
         height: [-3, 140],
         maxSlopeDeg: 60,
         habitat: 'any',
-        scale: [0.6, 2.2],
-        sink: 0.3,
-        collider: { radius: 1.3, height: 1.8 },
+        scale: [0.9, 3.6],
+        sink: 0.05,
+        sinkScale: 0.14,
+        collider: { radius: 0.4, height: 0.5 },
+      },
+      {
+        // Small stones on open ground and in the woods.
+        id: 'stones',
+        category: 'ground',
+        clumping: 0.7,
+        patchScale: 12,
+        trailClearance: 1.6,
+        models: range('rock_moss_set_02', 7).map((name) => `${name}_pebble`),
+        density: 0.6,
+        height: [3, 140],
+        maxSlopeDeg: 45,
+        habitat: 'any',
+        scale: [0.15, 0.5],
+        sink: 0.02,
+        sinkScale: 0.1,
       },
       {
         id: 'bushes',
@@ -120,7 +141,7 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
         clumping: 0.5,
         patchScale: 10,
         trailClearance: 2,
-        models: ['Plant_1', 'Plant_7', 'Plant_7_Big', 'Clover_1', 'Clover_2', 'Mushroom_Common', 'Mushroom_Laetiporus'],
+        models: ['Plant_1', 'Plant_7', 'Plant_7_Big', 'Clover_1', 'Clover_2'],
         density: 5,
         height: [2, 60],
         maxSlopeDeg: 40,
@@ -178,13 +199,14 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
         id: 'pebbles',
         category: 'ground',
         trailClearance: 0,
-        models: [...range('Pebble_Round', 5), ...range('Pebble_Square', 6)],
-        density: 2.5,
+        models: range('rock_moss_set_02', 7).map((name) => `${name}_pebble`),
+        density: 2,
         height: [-1.5, 3],
         maxSlopeDeg: 25,
         habitat: 'any',
-        scale: [0.8, 2.5],
-        sink: 0.02,
+        scale: [0.08, 0.35],
+        sink: 0.01,
+        sinkScale: 0.1,
       },
     ],
   },

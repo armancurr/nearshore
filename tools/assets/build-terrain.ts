@@ -14,9 +14,10 @@
  * Every source is listed in assets/CREDITS.md.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
+import { CACHE, download, polyHavenFiles } from './polyhaven.ts';
 
 type Source = { site: 'polyhaven' | 'ambientcg'; id: string };
 
@@ -31,20 +32,6 @@ export const LAYERS: Record<string, Source> = {
 
 const SIZE = 1024;
 const OUT = resolve(import.meta.dirname, '../../apps/client/public/assets/terrain');
-const CACHE = resolve(import.meta.dirname, '.cache');
-
-interface PolyHavenFile {
-  url: string;
-}
-type PolyHavenFiles = Record<string, Record<string, Record<string, PolyHavenFile>>>;
-
-async function download(url: string, file: string): Promise<string> {
-  if (existsSync(file)) return file;
-  const res = await fetch(url, { headers: { 'User-Agent': 'nearshore-asset-tool' } });
-  if (!res.ok) throw new Error(`GET ${url}: HTTP ${res.status}`);
-  writeFileSync(file, Buffer.from(await res.arrayBuffer()));
-  return file;
-}
 
 interface Maps {
   diffuse: string;
@@ -69,11 +56,7 @@ async function fetchAmbientCg(id: string): Promise<Maps> {
 }
 
 async function fetchPolyHaven(id: string): Promise<Maps> {
-  const res = await fetch(`https://api.polyhaven.com/files/${id}`, {
-    headers: { 'User-Agent': 'nearshore-asset-tool' },
-  });
-  if (!res.ok) throw new Error(`Poly Haven files for ${id}: HTTP ${res.status}`);
-  const files = (await res.json()) as PolyHavenFiles;
+  const files = await polyHavenFiles(id);
   const pick = (map: string) => {
     const url = files[map]?.['1k']?.['jpg']?.url;
     if (!url) throw new Error(`${id}: no 1k jpg for ${map}`);
