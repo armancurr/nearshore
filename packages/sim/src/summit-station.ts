@@ -1,4 +1,5 @@
 import type { StaticBox, StaticCylinder } from './collision.ts';
+import { CONTROL_HUT, createLayoutBuilder } from './site-kit.ts';
 import type { SiteSlot, Terrain, Vec3 } from './terrain.ts';
 
 /**
@@ -12,7 +13,7 @@ export const SUMMIT_STATION = {
   platform: { x: 0, z: -4.5, radius: 6.5, height: 0.3 },
   rocket: { radius: 1.3, bodyHeight: 12, noseHeight: 4.5, lift: 1.8 },
   tower: { x: 4.4, z: -4.5, width: 2.6, height: 19, section: 3.2 },
-  hut: { x: -7.5, z: 5, width: 6, depth: 4.5, height: 3, wall: 0.2, door: 1.3, doorHeight: 2.2 },
+  hut: { x: -7.5, z: 5, ...CONTROL_HUT },
 } as const;
 
 export interface LocalPoint {
@@ -59,25 +60,10 @@ export function arrivalYaw(terrain: Terrain, site: SiteSlot): number {
   return Math.atan2(best.x - site.x, best.z - site.z);
 }
 
-/** Solid parts of the station, as (local) boxes [w, h, d, x, y, z] and cylinders [x, z, radius, height]. */
+/** Solid parts of the station and its repair spots, on a summit-like pad. */
 export function summitStationLayout(terrain: Terrain, site: SiteSlot = terrain.sites.summit): StationLayout {
-  const yaw = arrivalYaw(terrain, site);
-  const cos = Math.cos(yaw);
-  const sin = Math.sin(yaw);
-  const toWorld = (p: LocalPoint): Vec3 => ({ x: site.x + p.x * cos + p.z * sin, y: site.y + p.y, z: site.z - p.x * sin + p.z * cos });
-  const boxes: StaticBox[] = [];
-  const cylinders: StaticCylinder[] = [];
-  const spots: SpotLayout[] = [];
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number) => {
-    const c = toWorld({ x, y, z });
-    boxes.push({ x: c.x, y: c.y, z: c.z, hx: w / 2, hy: h / 2, hz: d / 2, rotY: yaw });
-  };
-  const cylinder = (x: number, z: number, radius: number, height: number) => {
-    const c = toWorld({ x, y: 0, z });
-    cylinders.push({ x: c.x, y: site.y, z: c.z, radius, height });
-  };
-  const spot = (id: string, at: LocalPoint, lamp: LocalPoint, onRocket = false) => spots.push({ id, at, lamp, onRocket });
-
+  const kit = createLayoutBuilder(site, arrivalYaw(terrain, site));
+  const { box, cylinder, spot } = kit;
   const { platform: P, rocket: R, tower: T, hut: H } = SUMMIT_STATION;
   const deck = P.height;
   const base = deck + R.lift;
@@ -100,24 +86,12 @@ export function summitStationLayout(terrain: Terrain, site: SiteSlot = terrain.s
   spot('umbilical_winch', { x: T.x, y: deck + 0.95, z: T.z - half - 0.65 }, { x: T.x + 0.65, y: deck + 1.2, z: T.z - half - 0.62 });
 
   // Control hut: walls with a doorway facing the trail; console and power rack inside.
-  const wy = H.height / 2;
-  box(H.width, H.height, H.wall, H.x, wy, H.z - H.depth / 2);
-  box(H.wall, H.height, H.depth, H.x - H.width / 2, wy, H.z);
-  box(H.wall, H.height, H.depth, H.x + H.width / 2, wy, H.z);
-  const side = (H.width - H.door) / 2;
-  box(side, H.height, H.wall, H.x - H.width / 2 + side / 2, wy, H.z + H.depth / 2);
-  box(side, H.height, H.wall, H.x + H.width / 2 - side / 2, wy, H.z + H.depth / 2);
-  const consoleZ = H.z - H.depth / 2 + 0.55;
-  box(2.2, 0.9, 0.7, H.x, 0.45, consoleZ);
-  spot('console', { x: H.x, y: 1.0, z: consoleZ }, { x: H.x + 0.95, y: 1.85, z: consoleZ - 0.3 });
-  const rackX = H.x - H.width / 2 + 0.45;
-  box(0.6, 1.9, 1.2, rackX, 0.95, H.z - 0.3);
-  spot('power_rack', { x: rackX + 0.31, y: 1.2, z: H.z - 0.3 }, { x: rackX + 0.31, y: 1.75, z: H.z - 0.75 });
+  kit.hut(H);
 
   // Dressing: barrels by the tower (clear of the cable tray), the generator by the hut, crates by the platform.
   cylinder(T.x + 2.5, T.z + 2.5, 0.9, 0.9);
   cylinder(H.x + H.width / 2 + 0.9, H.z - 0.8, 0.5, 0.6);
   cylinder(P.x - P.radius - 1.5, P.z + 0.2, 1.1, 0.5);
 
-  return { center: { x: site.x, y: site.y, z: site.z }, yaw, boxes, cylinders, spots, toWorld };
+  return kit.build();
 }

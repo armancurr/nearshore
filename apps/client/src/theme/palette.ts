@@ -180,6 +180,25 @@ export interface Palette {
     flameCore: string;
     flame: string;
     smoke: string;
+    /** White steam (the pod's launch). */
+    steam: string;
+    /** Weathered timber: boardwalks, the canopy lab, the balloon basket. */
+    wood: string;
+    /** Rusted steel: the wreck, old fittings. */
+    rust: string;
+    /** Painted ship hull. */
+    hullPaint: string;
+    /** Balloon envelope fabric and its stripes. */
+    canvas: string;
+    canvasStripe: string;
+    /** Woven basket. */
+    wicker: string;
+    /** The dark inside of a shaft or hold. */
+    pit: string;
+    /** Steel cable: guy wires, tethers. */
+    cable: string;
+    /** Aviation warning light on top of a mast. */
+    aviation: string;
     /** Gradient maps for site dressing scans (barrels, crates, generator), by model name. */
     decor: Record<string, Ramp>;
   };
@@ -373,6 +392,16 @@ export const palette: Palette = {
     flameCore: mix(flora.bone, sky.glow, 0.15),
     flame: mix(flora.wine, flora.bone, 0.45),
     smoke: mix(land.mist, land.slate, 0.25),
+    steam: mix(land.mist, flora.bone, 0.6),
+    wood: mix(land.clay, land.shadow, 0.4),
+    rust: mix(flora.wine, land.clay, 0.6),
+    hullPaint: mix(sky.dusk, land.slate, 0.55),
+    canvas: mix(flora.bone, land.mist, 0.35),
+    canvasStripe: flora.wine,
+    wicker: mix(land.clay, flora.bone, 0.3),
+    pit: mix(flora.char, sky.abyss, 0.5),
+    cable: land.shadow,
+    aviation: mix(flora.wine, flora.bone, 0.15),
     decor: {
       Barrel_01: { dark: flora.char, mid: mix(flora.plum, land.slate, 0.5), light: land.mist },
       portable_generator: { dark: flora.char, mid: mix(sky.dusk, land.slate, 0.4), light: land.mist },

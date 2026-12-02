@@ -141,6 +141,11 @@ export function startLaunch(state: EscapeState, elapsedMs: number): EscapeState 
   return canLaunch(state) ? { ...state, launchStartedMs: elapsedMs } : state;
 }
 
+/** Calls off a running launch (a `hold` launch whose player left the zone); the faults stay fixed. */
+export function abortLaunch(state: EscapeState): EscapeState {
+  return state.launchStartedMs === null ? state : { ...state, launchStartedMs: null };
+}
+
 /** Ms left on the launch countdown (0 = lifted off), or null before launch. */
 export function launchRemainingMs(state: EscapeState, elapsedMs: number, countdownMs: number): number | null {
   if (state.launchStartedMs === null) return null;

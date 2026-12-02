@@ -11,6 +11,7 @@ import {
   repairStep,
   rollFaults,
   startLaunch,
+  abortLaunch,
   type EscapeRules,
   type EscapeState,
 } from './escapes.ts';
@@ -112,6 +113,16 @@ describe('launch and outcome', () => {
     expect(launched.launchStartedMs).toBe(1000);
     expect(canLaunch(launched)).toBe(false);
     expect(launchRemainingMs(launched, 4000, 10_000)).toBe(7000);
+  });
+
+  it('aborts a launch, keeping the repairs, and can launch again', () => {
+    const launched = startLaunch(fixedState(), 1000);
+    const aborted = abortLaunch(launched);
+    expect(aborted.launchStartedMs).toBeNull();
+    expect(remainingFaults(aborted)).toBe(0);
+    expect(matchOutcome(aborted, 60_000, 10_000)).toEqual({ kind: 'playing' });
+    expect(startLaunch(aborted, 5000).launchStartedMs).toBe(5000);
+    expect(abortLaunch(aborted)).toBe(aborted);
   });
 
   it('escapes at the end of the countdown, before 30:00', () => {

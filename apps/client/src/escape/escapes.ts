@@ -8,7 +8,9 @@ import type { InputManager } from '../input/input.ts';
 import type { Interactable } from '../player/interact.ts';
 import type { Palette } from '../theme/palette.ts';
 import type { ItemModels } from '../world/props.ts';
-import { buildSummitStation, type EscapeSite } from '../world/station.ts';
+import type { EscapeSite } from '../world/site-kit.ts';
+import { buildCanopyBalloon, buildRadioMast, buildSilo, buildSunkenPod } from '../world/sites.ts';
+import { buildSummitStation } from '../world/station.ts';
 import { createEscape, type InventoryAccess } from './escape.ts';
 import { createLaunchView } from './launch-view.ts';
 
@@ -32,8 +34,14 @@ function buildSite(layout: SiteLayout, palette: Palette, props: ItemModels): Esc
   switch (layout.kind) {
     case 'rocket_pad':
       return buildSummitStation(layout, palette, props);
-    default:
-      throw new Error(`no site builder for "${layout.kind}" yet`);
+    case 'radio_mast':
+      return buildRadioMast(layout, palette, props);
+    case 'silo':
+      return buildSilo(layout, palette, props);
+    case 'pod':
+      return buildSunkenPod(layout, palette, props);
+    case 'balloon':
+      return buildCanopyBalloon(layout, palette, props);
   }
 }
 
@@ -74,13 +82,29 @@ export function createEscapes(deps: EscapesDeps) {
       return focus;
     },
 
-    /** The escape counting down to liftoff, if any, with the ms left. */
-    launching(elapsedMs: number): { entry: Entry; remainingMs: number } | null {
+    /**
+     * The escape counting down to liftoff, if any, with the ms left and
+     * whether the player is aboard: at once for a `board` launch, only for
+     * the pickup at the end of a `hold` one.
+     */
+    launching(elapsedMs: number): { entry: Entry; remainingMs: number; aboard: boolean } | null {
       for (const entry of entries) {
         const remainingMs = entry.escape.launchRemaining(elapsedMs);
-        if (remainingMs !== null) return { entry, remainingMs };
+        if (remainingMs === null) continue;
+        const aboard = entry.def.launch.mode === 'board' || remainingMs <= entry.site.launch.cinematicLead * 1000;
+        return { entry, remainingMs, aboard };
       }
       return null;
+    },
+
+    /** Plays each site's machinery and vehicle; `liftedOff` is the escape that has left and how long ago (s). */
+    animate(elapsedMs: number, liftedOff: { entry: Entry | null; seconds: number } | null, dt: number, time: number) {
+      for (const entry of entries) {
+        const remainingMs = entry.escape.launchRemaining(elapsedMs);
+        const toLiftoff =
+          remainingMs === null ? null : remainingMs > 0 ? remainingMs / 1000 : liftedOff?.entry === entry ? -liftedOff.seconds : 0;
+        entry.site.animate(toLiftoff, dt, time);
+      }
     },
 
     /** Escaped as soon as any escape lifts off; lost at 30:00. */

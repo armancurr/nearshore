@@ -58,9 +58,11 @@ export interface GameOptions {
   /** Display name online. */
   name: string;
   serverUrl: string;
+  /** Dev: which escapes to place (`?escapes=radio_mast,silo` or `all`), instead of the seeded pick. Solo only. */
+  escapes: readonly string[] | 'all' | null;
 }
 
-/** Reads `?seed=`, `?t=` (start minute), `?match=` and `?name=` from the URL. */
+/** Reads `?seed=`, `?t=` (start minute), `?match=`, `?name=` and `?escapes=` from the URL. */
 export function optionsFromUrl(serverUrl: string, search = window.location.search): GameOptions {
   const params = new URLSearchParams(search);
   const seed = Number.parseInt(params.get('seed') ?? '', 10);
@@ -72,6 +74,7 @@ export function optionsFromUrl(serverUrl: string, search = window.location.searc
     match: match && /^[\w-]{1,64}$/.test(match) ? match : null,
     name: params.get('name')?.slice(0, 24) || 'Stranger',
     serverUrl,
+    escapes: params.get('escapes') === 'all' ? 'all' : (params.get('escapes')?.split(',').filter(Boolean) ?? null),
   };
 }
 
@@ -101,7 +104,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
   hud.setLoading('Generating islands…');
   const archipelago = generateArchipelago(seed);
-  const world = createMatchWorld(archipelago, content.vegetationSets, content.escapes);
+  const forced = net ? null : options.escapes;
+  const escapeRules = forced === null || forced === 'all' ? content.escapes : content.escapes.filter((e) => forced.includes(e.id));
+  const world = forced === null
+    ? createMatchWorld(archipelago, content.vegetationSets, content.escapes)
+    : createMatchWorld(archipelago, content.vegetationSets, escapeRules, escapeRules.length);
   const mainIsland = archipelago.islands[0]!.terrain;
   const spawn = spawnFor(world.spawns, seed, net?.seat ?? 0);
 
@@ -279,10 +286,31 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         board: (index = 0) => board(index),
         /** This match's escapes: where they are. */
         sites: () => escapes.entries.map((e) => ({ escape: e.def.id, island: e.island, ...e.site.center })),
-        /** Teleport to escape site `index` (nearshore.sites() lists them). */
-        toStation: (index = 0) => {
-          const c = escapes.entries[index]?.site.center;
-          if (c) player.teleport(c);
+        /** Teleport to escape site `index` (nearshore.sites() lists them), by default on its trail side; `at` is local. */
+        toStation: (index = 0, at = { x: 0, y: 0.1, z: 6 }, yaw?: number) => {
+          const layout = escapes.entries[index]?.layout;
+          if (!layout) return;
+          player.teleport(layout.toWorld(at));
+          if (yaw !== undefined) {
+            player.yaw = layout.yaw + yaw;
+            player.pitch = 0;
+          }
+        },
+        /** Dev: fix site `index` and start its launch, standing at the launch spot. */
+        launch: (index = 0) => {
+          const entry = escapes.entries[index];
+          if (!entry) return;
+          const at = entry.site.spots.get(entry.def.launch.spot)!;
+          player.teleport({ x: at.x, y: at.y + 0.5, z: at.z });
+          entry.escape.launchNow();
+        },
+        /** Park the camera on site `index`, from local (x, y, z) looking at its center (dev screenshots). */
+        viewSite: (index = 0, from = { x: 14, y: 9, z: 16 }, at = { x: 0, y: 2, z: 0 }) => {
+          const layout = escapes.entries[index]?.layout;
+          if (!layout) return;
+          const a = layout.toWorld(from);
+          const b = layout.toWorld(at);
+          devCamera = { from: new THREE.Vector3(a.x, a.y, a.z), to: new THREE.Vector3(b.x, b.y, b.z) };
         },
       },
     });
@@ -400,11 +428,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     else if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
     if (!net && input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
 
-    // Aboard: the player stops, the camera goes to the launch.
+    // Aboard: the player stops, the camera goes to the launch (a `hold` launch only for the pickup).
     const launch = escapes.launching(elapsedMs);
     const toLiftoffMs = launch?.remainingMs ?? null;
-    const aboard = launch !== null;
-    const launchView = launch?.entry.launchView;
+    const aboard = launch?.aboard ?? false;
+    const launchView = aboard ? launch?.entry.launchView : undefined;
     if (launchView && !launchView.active) {
       if (driving !== null) leaveBoat();
       launchView.begin();
@@ -475,6 +503,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     if (!ended && outcome.kind === 'lost') finish(outcome, decided);
     if (!ended && outcome.kind === 'escaped' && sinceLiftoff >= LIFTOFF_WATCH) finish(outcome, decided);
 
+    escapes.animate(elapsedMs, outcome.kind === 'escaped' ? { entry: decided, seconds: sinceLiftoff } : null, dt, now / 1000);
     if (aboard && launchView) {
       const toLiftoff = outcome.kind === 'escaped' ? -sinceLiftoff : (toLiftoffMs ?? 0) / 1000;
       launchView.update(dt, toLiftoff, camera, sky.lighting, renderer.domElement.height);

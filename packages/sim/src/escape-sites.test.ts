@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { generateArchipelago } from './archipelago.ts';
-import { planEscapes, siteLayout, type EscapeSiteRule } from './escape-sites.ts';
+import { canopyStairs, CANOPY_BALLOON, SUNKEN_POD } from './escape-layouts.ts';
+import { planEscapes, siteLayout, type EscapeSiteRule, type SiteKind } from './escape-sites.ts';
+import { SEA_LEVEL } from './terrain.ts';
 
 const RULES: EscapeSiteRule[] = [
   { id: 'summit_space_station', site: 'summit', kind: 'rocket_pad' },
@@ -45,6 +47,53 @@ describe('escape placement', () => {
       const slot = archipelago.islands[p.island]!.terrain.sites[p.slot]!;
       expect(Math.hypot(layout.center.x - slot.x, layout.center.z - slot.z)).toBeLessThan(slot.radius);
       expect(layout.spots.length).toBeGreaterThan(0);
+    }
+  });
+
+  /** Spots each kind's content uses (faults and launch). */
+  const SPOTS: Record<SiteKind, string[]> = {
+    rocket_pad: ['console', 'power_rack', 'cable_tray', 'fuel_port', 'pressure_valve', 'lift_gate', 'engine_bay', 'umbilical_winch'],
+    radio_mast: ['console', 'power_rack', 'transmitter', 'generator', 'feed_line', 'mast_junction', 'guy_tensioner', 'beacon'],
+    silo: ['console', 'power_rack', 'generator', 'door_hydraulics', 'silo_vent', 'crew_hatch', 'fuel_line'],
+    pod: ['console', 'power_rack', 'bilge_pump', 'hatch', 'ballast_valve', 'thruster', 'oxygen'],
+    balloon: ['console', 'power_rack', 'gas_rack', 'burner', 'envelope', 'tether_winch', 'basket'],
+  };
+
+  it('lays out every kind on every island slot that fits it, with its spots', () => {
+    for (const seed of [1, 2, 3, 5, 42]) {
+      const arch = generateArchipelago(seed);
+      for (const island of arch.islands) {
+        for (const rule of RULES) {
+          if (!island.terrain.sites[rule.site]) continue;
+          const layout = siteLayout({ escape: rule.id, kind: rule.kind, island: island.index, slot: rule.site }, island.terrain);
+          const ids = layout.spots.map((s) => s.id);
+          expect(new Set(ids).size).toBe(ids.length);
+          for (const spot of SPOTS[rule.kind]) expect(ids, `${rule.kind} on seed ${seed}`).toContain(spot);
+        }
+      }
+    }
+  });
+
+  it('runs the wreck boardwalk to dry land and keeps the lab stair on the clearing', () => {
+    for (const seed of [1, 2, 3, 5, 42]) {
+      for (const island of generateArchipelago(seed).islands) {
+        const { terrain } = island;
+        if (terrain.sites.lagoon) {
+          const layout = siteLayout({ escape: 'sunken_pod', kind: 'pod', island: island.index, slot: 'lagoon' }, terrain);
+          const length = layout.walkwayLength!;
+          expect(length).toBeLessThan(60);
+          const end = layout.toWorld({ x: SUNKEN_POD.walkway.x, y: 0, z: SUNKEN_POD.hull.length / 2 + length });
+          expect(terrain.heightAt(end.x, end.z)).toBeGreaterThan(SEA_LEVEL);
+          // The hull sits in water deep enough to hide its keel.
+          expect(terrain.heightAt(layout.center.x, layout.center.z)).toBeLessThan(SEA_LEVEL - 1.5);
+        }
+        if (terrain.sites.canopy) {
+          const layout = siteLayout({ escape: 'canopy_balloon', kind: 'balloon', island: island.index, slot: 'canopy' }, terrain);
+          const foot = canopyStairs()[0]!;
+          const p = layout.toWorld({ x: CANOPY_BALLOON.stairs.x, y: 0, z: foot.z });
+          expect(Math.abs(terrain.heightAt(p.x, p.z) - layout.center.y)).toBeLessThan(0.4);
+        }
+      }
     }
   });
 });

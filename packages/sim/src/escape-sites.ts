@@ -1,6 +1,7 @@
 import type { Archipelago } from './archipelago.ts';
 import { deriveSeed } from './noise.ts';
 import { createRng } from './rng.ts';
+import { canopyBalloonLayout, radioMastLayout, siloLayout, sunkenPodLayout } from './escape-layouts.ts';
 import { summitStationLayout, type StationLayout } from './summit-station.ts';
 import type { SiteSlot, SiteSlotName, Terrain } from './terrain.ts';
 
@@ -41,6 +42,8 @@ export interface SiteLayout extends StationLayout {
   readonly slot: SiteSlotName;
   /** Radius of the level ground the site stands on. */
   readonly padRadius: number;
+  /** Sunken Pod: length of the walkway from the barge to the shore. */
+  readonly walkwayLength?: number;
 }
 
 function slotOf(terrain: Terrain, slot: SiteSlotName): SiteSlot | undefined {
@@ -93,10 +96,18 @@ export function siteLayout(placement: EscapePlacement, terrain: Terrain): SiteLa
   const base = { escape: placement.escape, kind: placement.kind, island: placement.island, slot: placement.slot, padRadius: slot.radius };
   switch (placement.kind) {
     case 'rocket_pad':
-    case 'radio_mast':
-    case 'silo':
-    case 'pod':
-    case 'balloon':
       return { ...summitStationLayout(terrain, slot), ...base };
+    case 'radio_mast':
+      return { ...radioMastLayout(terrain, slot), ...base };
+    case 'silo':
+      return { ...siloLayout(terrain, slot), ...base };
+    case 'balloon':
+      return { ...canopyBalloonLayout(terrain, slot), ...base };
+    case 'pod': {
+      const lagoon = terrain.sites.lagoon;
+      if (!lagoon || placement.slot !== 'lagoon') throw new Error(`"${placement.escape}" needs a lagoon slot`);
+      // The wreck takes a patch of the lagoon, not the whole basin.
+      return { ...sunkenPodLayout(terrain, lagoon), ...base, padRadius: 9 };
+    }
   }
 }

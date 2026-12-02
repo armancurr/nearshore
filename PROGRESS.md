@@ -62,11 +62,12 @@ Re-plan 2026-12-02: build the world solo first (map, escapes, the Nearshore, wor
 
 ## Phase 6 — Escape Routes
 
-- [ ] Radio Mast
-- [ ] Cliffside Silo
-- [ ] Sunken Pod
-- [ ] Canopy Balloon
-- [ ] Random subset of escapes per match across the islands; fault pools growing toward ~20
+- [x] Radio Mast: guyed mast on a hilltop; call a drone, then hold the landing zone for 2 minutes (`hold` launch)
+- [x] Cliffside Silo: blast doors swing open on the cliff top and the rocket climbs out of the shaft
+- [x] Sunken Pod: a wreck in the lagoon with a boardwalk to the shore; the pod blows out of the flooded hold
+- [x] Canopy Balloon: a treetop lab on stilts; the envelope fills once it's fixed and rises out of the clearing
+- [x] Random subset of escapes per match across the islands (3 of 5, seeded; `?escapes=all` places every one)
+- [ ] Fault pools growing toward ~20 (7–8 each now)
 
 ## Phase 7 — The Nearshore
 

@@ -3,7 +3,7 @@ import { planMarina, type MarinaLayout } from './marina.ts';
 import { createRng } from './rng.ts';
 import { deriveSeed } from './noise.ts';
 import { scatterLayer, type ScatterLayer } from './scatter.ts';
-import { planEscapes, siteLayout, type EscapeSiteRule, type SiteLayout } from './escape-sites.ts';
+import { ESCAPES_PER_MATCH, planEscapes, siteLayout, type EscapeSiteRule, type SiteLayout } from './escape-sites.ts';
 import type { SpawnPoint, Terrain } from './terrain.ts';
 import type { Archipelago } from './archipelago.ts';
 
@@ -105,8 +105,9 @@ export function createMatchWorld(
   archipelago: Archipelago,
   sets: readonly SolidSet[],
   escapes: readonly EscapeSiteRule[] = [],
+  escapeCount = ESCAPES_PER_MATCH,
 ): MatchWorld {
-  const sites = planEscapes(archipelago, escapes, archipelago.seed).map((p) => siteLayout(p, archipelago.islands[p.island]!.terrain));
+  const sites = planEscapes(archipelago, escapes, archipelago.seed, escapeCount).map((p) => siteLayout(p, archipelago.islands[p.island]!.terrain));
   const spawns: SpawnPoint[] = [];
   const clearings: Clearing[] = [];
   const solids: StaticCylinder[] = [];
