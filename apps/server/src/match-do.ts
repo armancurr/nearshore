@@ -8,7 +8,7 @@ import {
   SIM_TICK_MS,
   type ServerMessage,
 } from '@nearshore/shared';
-import { createMatchWorld, generateArchipelago, MatchRoom, type RoomPlayerSave } from '@nearshore/sim';
+import { createMatchWorld, ESCAPES_PER_MATCH, generateArchipelago, MatchRoom, WORLD_FEATURES, type RoomPlayerSave } from '@nearshore/sim';
 
 /** Match facts that never change once the match exists. */
 interface MatchMeta {
@@ -64,7 +64,10 @@ export class MatchDO extends DurableObject<Env> {
   }
 
   private buildRoom(seed: number): MatchRoom {
-    return new MatchRoom(createMatchWorld(generateArchipelago(seed), content.vegetationSets, content.escapes), seed);
+    return new MatchRoom(
+      createMatchWorld(generateArchipelago(seed), content.vegetationSets, content.escapes, ESCAPES_PER_MATCH, WORLD_FEATURES),
+      seed,
+    );
   }
 
   private async ensureMatch(): Promise<{ meta: MatchMeta; room: MatchRoom }> {

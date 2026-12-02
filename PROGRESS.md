@@ -88,6 +88,16 @@ Re-plan 2026-12-02: build the world solo first (map, escapes, the Nearshore, wor
 - [x] Weather (2026-12-02: rain and storms, fog banks, clear/overcast; escalating with light effects): a seeded forecast in `sim/weather.ts` (keys every 2.5 min: often a dawn fog bank, clouds building, showers, a mid-match fog bank, then a storm from ~20 min with one lull). The sky darkens toward a storm key, clouds close in and hide the sun and moon, fog pulls in, rain streaks fall round the camera (not indoors), lightning strikes are seeded per half-second slot (bolts and a sky flash), the sea swell grows and boats lose top speed, the Nearshore fades into the murk, the HUD names the weather. Lightning holds the countdown of launches with `weatherHold` (Radio Mast pickup, Canopy Balloon) until it eases (`liftoffAtMs`)
 - [ ] Collapse events ramping up (earthquakes, fires, islands breaking apart)
 
+## World polish pass (2026-12-02)
+
+Focus: performance, realism, looks. Switched off for now in `WORLD_FEATURES` (not deleted): escapes, the Nearshore ship, buildings (and so their loot), rock shelters, motorboats, dirt bikes. Jet skis stay.
+
+- [x] Glass no longer renders the scene twice (forest views ~2× faster); shaders, textures and geometry warmed up while loading
+- [x] Wide sand beaches round every island (~45 m of gently rising sand before the land climbs)
+- [x] Deep, dark blue sea
+- [x] Sprint much faster (7.5 → 13 m/s)
+- [x] Driftwood rests on the ground along its whole length
+
 ## Phase 10 — Wildlife
 
 - [ ] Species registry + behavior building blocks

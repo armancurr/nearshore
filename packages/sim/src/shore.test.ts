@@ -17,6 +17,15 @@ describe('shore dressing', () => {
       // Big rocks are solid, small ones aren't.
       expect(shore.cylinders.length).toBe(rocks.filter((r) => r.scale[0] >= SHORE.solidFrom).length);
       for (const log of logs) expect(archipelago.heightAt(log.x, log.z)).toBeGreaterThan(SEA_LEVEL + 0.2);
+      // Each log rests on the ground along its whole length: no end hangs in the air.
+      for (const log of logs) {
+        const half = log.scale[0] / 2;
+        for (const t of [-1, -0.5, 0.5, 1]) {
+          const ground = archipelago.heightAt(log.x + Math.cos(log.rotY) * half * t, log.z - Math.sin(log.rotY) * half * t);
+          expect(ground - log.y).toBeLessThan(SHORE.logLevel + 0.15);
+          expect(ground).toBeGreaterThan(SEA_LEVEL);
+        }
+      }
     });
 
     it(`is the same for the same seed (seed ${seed})`, () => {

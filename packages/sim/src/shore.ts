@@ -42,6 +42,8 @@ export const SHORE = {
   /** Driftwood logs per lagoon, and per island along the open beaches. */
   lagoonLogs: 3,
   beachLogs: 7,
+  /** Most the ground may rise or fall under a log's length, meters. */
+  logLevel: 0.3,
   /** Rocks at least this wide (m) are colliders. */
   solidFrom: 0.9,
 } as const;
@@ -73,18 +75,28 @@ export function planShore(archipelago: Pick<Archipelago, 'islands' | 'seed'>, av
     if (size >= SHORE.solidFrom) cylinders.push({ x, y, z, radius: size * 0.38, height: size * 0.7 });
   };
 
-  const log = (rng: ReturnType<typeof createRng>, terrain: Terrain, x: number, z: number, along: number) => {
+  /** Lays a log along `along` if the ground under its whole length is dry and level enough; false if not. */
+  const log = (rng: ReturnType<typeof createRng>, terrain: Terrain, x: number, z: number, along: number): boolean => {
     const length = 3 + rng.next() * 2.2;
+    const rotY = along + (rng.next() - 0.5) * 0.9;
+    // The scan's long axis is its local x; rotated about y that points along (cos, −sin).
+    const ex = Math.cos(rotY) * (length / 2);
+    const ez = -Math.sin(rotY) * (length / 2);
+    const under = [-1, -0.5, 0, 0.5, 1].map((t) => terrain.heightAt(x + ex * t, z + ez * t));
+    const low = Math.min(...under);
+    // No bridging a dip or hanging an end over the water: it would float.
+    if (low < SEA_LEVEL + 0.15 || Math.max(...under) - low > SHORE.logLevel) return false;
     pieces.push({
       model: DRIFTWOOD,
       x,
-      y: terrain.heightAt(x, z) - 0.12,
+      y: low - 0.12,
       z,
-      rotY: along + (rng.next() - 0.5) * 0.9,
+      rotY,
       tilt: (rng.next() - 0.5) * 0.08,
       scale: [length, length * 0.7, length * 0.75],
       look: 'driftwood',
     });
+    return true;
   };
 
   for (const island of archipelago.islands) {
@@ -130,8 +142,7 @@ export function planShore(archipelago: Pick<Archipelago, 'islands' | 'seed'>, av
         const z = cz + dz * (r + 1.2 + rng.next() * 1.5);
         if (terrain.heightAt(x, z) < SEA_LEVEL + 0.25) continue;
         if (!clear(x, z, 3) || terrain.trailDistanceAt(x, z) < 3 || slopeAt(terrain, x, z) > 0.3) continue;
-        log(rng, terrain, x, z, Math.atan2(dx, dz) + Math.PI / 2);
-        logs++;
+        if (log(rng, terrain, x, z, Math.atan2(dx, dz) + Math.PI / 2)) logs++;
       }
     }
 
@@ -152,8 +163,7 @@ export function planShore(archipelago: Pick<Archipelago, 'islands' | 'seed'>, av
       if (h < SEA_LEVEL + 0.25 || h > SEA_LEVEL + 1.6 || slopeAt(terrain, x, z) > 0.22) continue;
       if (!clear(x, z, 3) || terrain.trailDistanceAt(x, z) < 3) continue;
       if (pieces.some((p) => p.look === 'driftwood' && Math.hypot(p.x - x, p.z - z) < 40)) continue;
-      log(rng, terrain, x, z, a + Math.PI / 2);
-      logs++;
+      if (log(rng, terrain, x, z, a + Math.PI / 2)) logs++;
     }
   }
   return { pieces, cylinders };

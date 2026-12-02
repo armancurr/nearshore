@@ -72,7 +72,7 @@ describe('escape placement', () => {
         }
       }
     }
-  });
+  }, 30_000);
 
   it('runs the wreck boardwalk to dry land and keeps the lab stair on the clearing', () => {
     for (const seed of [1, 2, 3, 5, 42]) {

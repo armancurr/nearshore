@@ -16,6 +16,7 @@ import {
   type Hull,
   type Marina,
   type Vec3,
+  type WorldFeatures,
 } from '@nearshore/sim';
 import type { Palette } from '../theme/palette.ts';
 import { createRider, type RiderPose } from './avatars.ts';
@@ -132,7 +133,13 @@ const STAND_LEAN = 0.16;
 /** Most a bike leans into a turn, rad. */
 const MAX_LEAN = 0.7;
 
-export function createVehicles(marinas: readonly Marina[], models: MarinaModels, archipelago: Archipelago, palette: Palette) {
+export function createVehicles(
+  marinas: readonly Marina[],
+  models: MarinaModels,
+  archipelago: Archipelago,
+  palette: Palette,
+  features: Pick<WorldFeatures, 'motorboats' | 'jetSkis'>,
+) {
   const group = new THREE.Group();
   group.name = 'vehicles';
   const list: Vehicle[] = [];
@@ -143,12 +150,12 @@ export function createVehicles(marinas: readonly Marina[], models: MarinaModels,
     group.add(o);
     return o;
   };
-  // Boats first: their indices match the marinas (and the old `nearshore.board(i)`).
-  for (const m of marinas) {
+  // Boats first, then jet skis, then bikes (whichever are switched on, `WORLD_FEATURES`).
+  for (const m of features.motorboats ? marinas : []) {
     const state = createBoat(m.layout.berth.x, m.layout.berth.z, m.layout.berth.yaw);
     list.push({ kind: 'boat', hull: BOAT, index: list.length, island: m.island, object: object('boat'), attitude: attitude(), state, prev: state });
   }
-  for (const m of marinas) {
+  for (const m of features.jetSkis ? marinas : []) {
     const ski = m.layout.jetSki;
     if (!ski) continue;
     const state = createBoat(ski.x, ski.z, ski.yaw);

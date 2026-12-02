@@ -31,9 +31,11 @@ export const swatches = {
     clay: '#715a5a',
     mist: '#d3dad9',
   },
-  /** The ocean. */
+  /** The ocean (2026-12-02: a deep, ominous blue). */
   sea: {
-    blush: '#ffd6e0',
+    abyss: '#040b1f',
+    deep: '#0a1d45',
+    blue: '#173a78',
   },
   /** Trees, plants, grass, flowers. */
   flora: {
@@ -365,15 +367,15 @@ export const palette: Palette = {
   stars: mix(flora.bone, sky.glow, 0.25),
   cloudCover: 0.45,
   water: {
-    deep: mix(sea.blush, flora.wine, 0.55),
-    shallow: sea.blush,
-    scatter: sea.blush,
-    reflectionTint: sea.blush,
+    deep: sea.abyss,
+    shallow: mix(sea.deep, sea.blue, 0.45),
+    scatter: mix(sea.deep, sky.glow, 0.2),
+    reflectionTint: mix(sea.abyss, sea.deep, 0.6),
     reflectionTintStrength: 0.8,
     fogAmount: 0.45,
     foam: flora.bone,
     clarity: 0.2,
-    underwater: mix(sea.blush, sky.night, 0.6),
+    underwater: mix(sea.deep, sky.abyss, 0.4),
     underwaterFar: 28,
   },
   terrain: {
@@ -383,7 +385,7 @@ export const palette: Palette = {
     forest: { dark: land.shadow, mid: land.clay, light: mix(land.clay, land.mist, 0.35) },
     rock: { dark: land.shadow, mid: mix(land.slate, land.clay, 0.4), light: mix(land.slate, land.mist, 0.7) },
     trail: { dark: land.slate, mid: mix(land.clay, land.mist, 0.4), light: land.mist },
-    seabed: mix(land.mist, sea.blush, 0.5),
+    seabed: mix(land.slate, sea.deep, 0.5),
   },
   vegetation: {
     foliage: { dark: flora.plum, mid: flora.wine, light: mix(flora.wine, flora.bone, 0.35) },
@@ -481,8 +483,8 @@ export const palette: Palette = {
     visor: flora.char,
   },
   map: {
-    deep: mix(sea.blush, sky.abyss, 0.72),
-    shallow: mix(sea.blush, sky.night, 0.3),
+    deep: sea.abyss,
+    shallow: mix(sea.blue, sky.dusk, 0.4),
     sand: mix(land.mist, land.clay, 0.25),
     low: mix(land.clay, flora.plum, 0.35),
     high: land.slate,

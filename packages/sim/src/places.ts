@@ -326,9 +326,13 @@ function placeCount(terrain: Terrain): number {
  * off every trail, apart from each other and from anything in `avoid`
  * (escape pads, piers, trailheads).
  */
-export function planPlaces(archipelago: Pick<Archipelago, 'islands' | 'seed'>, avoid: readonly PlaceAvoid[]): Place[] {
+export function planPlaces(
+  archipelago: Pick<Archipelago, 'islands' | 'seed'>,
+  avoid: readonly PlaceAvoid[],
+  kinds: readonly PlaceKind[] = Object.keys(PLACE_KINDS) as PlaceKind[],
+): Place[] {
   const places: Place[] = [];
-  const kinds = Object.keys(PLACE_KINDS) as PlaceKind[];
+  if (kinds.length === 0) return places;
   for (const island of archipelago.islands) {
     const { terrain } = island;
     const rng = createRng(deriveSeed(archipelago.seed, 9300 + island.index));

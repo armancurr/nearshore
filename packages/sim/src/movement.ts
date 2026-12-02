@@ -10,7 +10,7 @@ export const PLAYER_MOVEMENT = {
   height: 1.8,
   eyeHeight: 1.65,
   walkSpeed: 4.5,
-  sprintSpeed: 7.5,
+  sprintSpeed: 13,
   swimSpeed: 2.6,
   jumpSpeed: 6.2,
   gravity: 20,

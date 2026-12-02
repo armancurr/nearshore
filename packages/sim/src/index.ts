@@ -20,6 +20,7 @@ export * from './archipelago.ts';
 export * from './marina.ts';
 export * from './boat.ts';
 export * from './bike.ts';
+export * from './features.ts';
 export * from './nearshore.ts';
 export * from './places.ts';
 export * from './shore.ts';

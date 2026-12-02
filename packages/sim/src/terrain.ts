@@ -344,8 +344,8 @@ function createCoastField(seed: number, params: IslandParams): (x: number, z: nu
   };
 }
 
-/** The coastline sits about here in normalized coast distance (land fades out from 0.7 to 1.05). */
-const COAST_RN = 0.9;
+/** The coastline sits about here in normalized coast distance (the waterline of `BEACH`). */
+const COAST_RN = 0.95;
 
 /**
  * A sea cliff: on one side of the island the land keeps its height right up
@@ -563,7 +563,15 @@ function flattenPad(
   return { x, y, z, radius };
 }
 
-/** Noise-based island shape: beach ring, rolling hills, one ridged peak. */
+/**
+ * The beach ring, in normalized coast distance (1 ≈ the nominal coastline):
+ * the sea meets the sand at `waterline`, the sand rises to `top` meters by
+ * `back` (about 45 m inland on a 230 m island), and the land is at full
+ * height by `landFull`.
+ */
+const BEACH = { waterline: 0.95, back: 0.76, top: 2, landFull: 0.55 } as const;
+
+/** Noise-based island shape: wide beach ring, rolling hills, one ridged peak. */
 function islandShape(
   seed: number,
   params: IslandParams,
@@ -590,7 +598,6 @@ function islandShape(
       const x = origin + ix * cellSize;
       const warp = fbm(coastNoise, x / 140, z / 140, 3) * params.coastWarp;
       const rn = (Math.hypot(x, z) / radius) * (1 + warp);
-      const land = smoothstep(1.05, 0.7, rn);
       const inland = smoothstep(0.95, 0.35, rn);
       // Domain warp so hills and ridges don't line up on the noise lattice.
       const wx = x + fbm(warpNoise, x / 120, z / 120, 2) * 30;
@@ -605,7 +612,11 @@ function islandShape(
         params.baseHeight +
         hills * params.hillHeight * inland +
         params.peakHeight * peak * (0.75 + 0.25 * ridged * ridged);
-      heights[iz * res + ix] = lerp(-params.seabedDepth, landHeight, land);
+      // The seabed shelves up to the waterline, then a wide sand beach rises
+      // gently to its back edge, then the land climbs away from it.
+      const beach = BEACH.top * smoothstep(BEACH.waterline, BEACH.back, rn);
+      const coastY = lerp(-params.seabedDepth, beach, smoothstep(BEACH.waterline + 0.12, BEACH.waterline, rn));
+      heights[iz * res + ix] = lerp(coastY, landHeight, smoothstep(BEACH.back + 0.04, BEACH.landFull, rn));
     }
   }
   return heights;

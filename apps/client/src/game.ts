@@ -3,6 +3,9 @@ import { content } from '@nearshore/content';
 import { MATCH_DURATION_MS } from '@nearshore/shared';
 import {
   createMatchWorld,
+  ESCAPES_PER_MATCH,
+  WORLD_FEATURES,
+  type WorldFeatures,
   CRATE_OPENER,
   PLACE_KINDS,
   distributeLoot,
@@ -129,9 +132,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const archipelago = generateArchipelago(seed);
   const forced = net ? null : options.escapes;
   const escapeRules = forced === null || forced === 'all' ? content.escapes : content.escapes.filter((e) => forced.includes(e.id));
+  // `?escapes=` brings escapes back for a play-test even while they're switched off.
+  const features: WorldFeatures = forced === null ? WORLD_FEATURES : { ...WORLD_FEATURES, escapes: true };
   const world = forced === null
-    ? createMatchWorld(archipelago, content.vegetationSets, content.escapes)
-    : createMatchWorld(archipelago, content.vegetationSets, escapeRules, escapeRules.length);
+    ? createMatchWorld(archipelago, content.vegetationSets, content.escapes, ESCAPES_PER_MATCH, features)
+    : createMatchWorld(archipelago, content.vegetationSets, escapeRules, escapeRules.length, features);
   const mainIsland = archipelago.islands[0]!.terrain;
   const spawn = spawnFor(world.spawns, seed, net?.seat ?? 0);
 
@@ -148,7 +153,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
   const sky = createSky(scene, palette);
   const orbit = nearshoreOrbit(archipelago);
-  const ship = createNearshoreShip(scene, palette);
+  const ship = features.nearshore ? createNearshoreShip(scene, palette) : null;
   // Weather (Phase 9): the seeded forecast, and the rain and lightning drawn from it.
   const seededForecast = weatherForecast(seed);
   /** The forecast in play: the seeded one, or a fixed sky set from the dev console. */
@@ -186,7 +191,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const placesView = createPlaces(world.places, palette, itemModels, rockModels, scans);
   scene.add(createShore(world.shore, rockModels, scans));
   scene.add(placesView.group);
-  const vehicles = createVehicles(world.marinas, marinaModels, archipelago, palette);
+  const vehicles = createVehicles(world.marinas, marinaModels, archipelago, palette, features);
   scene.add(vehicles.group);
   const avatars = createAvatars(palette);
   scene.add(avatars.group);
@@ -325,7 +330,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           const { end, dirX, dirZ } = m.layout;
           player.teleport({ x: end.x - dirX * 4, y: end.y, z: end.z - dirZ * 4 });
           // Face the moored boat.
-          const boat = vehicles.list[world.marinas.indexOf(m)]!.state;
+          const boat = vehicles.list.find((v) => v.island === m.island && v.kind !== 'bike')?.state ?? { x: end.x + dirX * 4, z: end.z + dirZ * 4 };
           const dx = boat.x - (end.x - dirX * 4);
           const dz = boat.z - (end.z - dirZ * 4);
           player.yaw = Math.atan2(-dx, -dz);
@@ -641,8 +646,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       }
     }
     // Fog and storm cloud hide the Nearshore up at its altitude.
-    ship.update(shipPose, camera, sky.lighting.skyHorizon, now / 1000, Math.max(weather.fog * 0.9, weather.storm * 0.7, weather.cloud * 0.35));
-    if (map.open) map.setShip(orbit.points, shipPose);
+    ship?.update(shipPose, camera, sky.lighting.skyHorizon, now / 1000, Math.max(weather.fog * 0.9, weather.storm * 0.7, weather.cloud * 0.35));
+    if (ship && map.open) map.setShip(orbit.points, shipPose);
     hud.setCinematic(aboard || ended !== null);
 
     // Lightning since last frame (none across a jump in the clock).

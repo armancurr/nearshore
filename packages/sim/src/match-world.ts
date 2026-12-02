@@ -7,7 +7,8 @@ import { scatterLayer, type ScatterLayer } from './scatter.ts';
 import { ESCAPES_PER_MATCH, planEscapes, siteLayout, type EscapeSiteRule, type SiteLayout } from './escape-sites.ts';
 import type { SpawnPoint, Terrain } from './terrain.ts';
 import type { Archipelago } from './archipelago.ts';
-import { PLACE_KINDS, planPlaces, type Place } from './places.ts';
+import { PLACE_KINDS, planPlaces, type Place, type PlaceKind } from './places.ts';
+import { ALL_FEATURES, type WorldFeatures } from './features.ts';
 import { SUNKEN_POD } from './escape-layouts.ts';
 import { planShore, type ShoreAvoid, type ShorePiece } from './shore.ts';
 
@@ -116,12 +117,15 @@ export function createMatchWorld(
   sets: readonly SolidSet[],
   escapes: readonly EscapeSiteRule[] = [],
   escapeCount = ESCAPES_PER_MATCH,
+  features: WorldFeatures = ALL_FEATURES,
 ): MatchWorld {
-  const sites = planEscapes(archipelago, escapes, archipelago.seed, escapeCount).map((p) => siteLayout(p, archipelago.islands[p.island]!.terrain));
+  const sites = features.escapes
+    ? planEscapes(archipelago, escapes, archipelago.seed, escapeCount).map((p) => siteLayout(p, archipelago.islands[p.island]!.terrain))
+    : [];
   const marinas: Marina[] = [];
   for (const island of archipelago.islands) {
     const layout = planMarina(island.terrain);
-    if (layout) marinas.push({ island: island.index, layout, bike: parkBike(island.terrain, layout, spawnPoints(island.terrain)) });
+    if (layout) marinas.push({ island: island.index, layout, bike: features.bikes ? parkBike(island.terrain, layout, spawnPoints(island.terrain)) : null });
   }
   // Places keep away from the escape pads (all slots, used or not), piers, trailheads and the wreck's boardwalk.
   const avoid: Clearing[] = [];
@@ -134,7 +138,8 @@ export function createMatchWorld(
     avoid.push({ x: m.layout.foot.x, z: m.layout.foot.z, radius: 10 });
     if (m.bike) avoid.push({ x: m.bike.x, z: m.bike.z, radius: 3 });
   }
-  const places = planPlaces(archipelago, avoid);
+  const kinds = (Object.keys(PLACE_KINDS) as PlaceKind[]).filter((k) => (k === 'rock_shelter' ? features.rockShelters : features.buildings));
+  const places = planPlaces(archipelago, avoid, kinds);
 
   const spawns: SpawnPoint[] = [];
   const clearings: Clearing[] = [];
