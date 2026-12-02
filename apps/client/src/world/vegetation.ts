@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { assetUrl } from '../render/asset-url.ts';
+import { GROUND_DETAIL_LAYER, REFLECTED_VEGETATION_LAYER } from '../render/layers.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { VegetationCategory, VegetationSetDef } from '@nearshore/content';
@@ -50,14 +51,17 @@ const TREATMENT: Record<VegetationCategory, Treatment> = {
 };
 
 /** Re-stream instances after the camera moves this far... */
-const RESTREAM_DISTANCE = 3;
+const RESTREAM_DISTANCE = 2;
 /** ...or turns this far (radians). */
-const RESTREAM_TURN = THREE.MathUtils.degToRad(7);
+const RESTREAM_TURN = THREE.MathUtils.degToRad(5);
+const RESTREAM_DOT = Math.cos(RESTREAM_TURN);
 /**
  * Culling uses a frustum this much wider on every side (radians), so a turn
  * smaller than RESTREAM_TURN never shows an edge where instances are missing.
  */
-const CULL_MARGIN = THREE.MathUtils.degToRad(14);
+const CULL_MARGIN = THREE.MathUtils.degToRad(8);
+const MAIN_VIEW = 1;
+const REFLECTED_VIEW = 2;
 
 /** Layer 1 is seen by the sun's shadow camera but not by the player camera. */
 const SHADOW_ONLY_LAYER = 1;
@@ -140,6 +144,7 @@ interface Group {
 
 interface Bucket {
   mesh: THREE.InstancedMesh;
+  reflection: THREE.InstancedMesh | null;
   shadow: THREE.InstancedMesh | null;
   /** Distance band this bucket draws, in meters [min, max). */
   near: number;
@@ -264,6 +269,22 @@ export function buildVegetation(
         mesh.name = `${layer.id}:${modelName}`;
         vegetationGroup.add(mesh);
 
+        let reflection: THREE.InstancedMesh | null = null;
+        if (options.reflections) {
+          mesh.layers.set(GROUND_DETAIL_LAYER);
+          // Small plants disappear at the resolution of the planar target.
+          if (layer.category === 'tree' || layer.category === 'rock' || layer.category === 'bush') {
+            reflection = new THREE.InstancedMesh(part.geometry, material, mine.length);
+            reflection.count = 0;
+            reflection.frustumCulled = false;
+            reflection.receiveShadow = true;
+            reflection.layers.set(REFLECTED_VEGETATION_LAYER);
+            reflection.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            reflection.name = `${mesh.name}:reflection`;
+            vegetationGroup.add(reflection);
+          }
+        }
+
         let shadow: THREE.InstancedMesh | null = null;
         if (treatment.shadowDistance * shadowScale > level.near) {
           shadow = new THREE.InstancedMesh(part.geometry, part.material, mine.length);
@@ -275,12 +296,12 @@ export function buildVegetation(
           shadow.name = `${mesh.name}:shadow`;
           vegetationGroup.add(shadow);
         }
-        group.buckets.push({ mesh, shadow, near: level.near, far: level.far });
+        group.buckets.push({ mesh, reflection, shadow, near: level.near, far: level.far });
       }
     });
   });
 
-  const lastStream = new THREE.Vector3(Infinity, 0, Infinity);
+  const lastStream = new THREE.Vector3(Infinity, Infinity, Infinity);
   const lastDir = new THREE.Vector3();
   const dir = new THREE.Vector3();
   const maxDraw = Math.max(...Object.values(TREATMENT).map((t) => t.drawDistance)) * drawScale;
@@ -290,6 +311,7 @@ export function buildVegetation(
   const z1 = z0 + terrain.params.size;
   let inRange = true;
   let lastAspect = 0;
+  let wasReflecting = false;
   const cullCamera = new THREE.PerspectiveCamera();
   const frustum = new THREE.Frustum();
   const reflectionFrustum = options.reflections ? new THREE.Frustum() : null;
@@ -313,12 +335,12 @@ export function buildVegetation(
     if (reflectionFrustum) reflectionFrustum.setFromProjectionMatrix(projView.multiply(mirror));
   };
 
-  const write = (mesh: THREE.InstancedMesh, g: Group, near: number, far: number, culled: boolean) => {
+  const write = (mesh: THREE.InstancedMesh, g: Group, near: number, far: number, viewMask = 0) => {
     const dst = mesh.instanceMatrix.array as Float32Array;
     let count = 0;
     for (let i = 0; i < g.xs.length; i++) {
       const d = g.dist[i]!;
-      if (d >= far || d < near || (culled && !g.seen[i])) continue;
+      if (d >= far || d < near || (viewMask !== 0 && (g.seen[i]! & viewMask) === 0)) continue;
       dst.set(g.matrices.subarray(i * 16, i * 16 + 16), count * 16);
       count++;
     }
@@ -333,19 +355,18 @@ export function buildVegetation(
     group: vegetationGroup,
     instanceCount: groups.reduce((n, g) => n + g.xs.length, 0),
     /** Call after the camera's world matrix is up to date for this frame. */
-    update(camera: THREE.PerspectiveCamera, elapsedSeconds: number, lighting: Pick<WaterLighting, 'lightDir' | 'lightColor'>, storm: number) {
+    update(camera: THREE.PerspectiveCamera, elapsedSeconds: number, lighting: Pick<WaterLighting, 'lightDir' | 'lightColor'>, storm: number, reflecting: boolean) {
       time.value = elapsedSeconds;
       light.uLeafLightDirection.value.copy(lighting.lightDir);
       light.uLeafLightColor.value.copy(lighting.lightColor);
       light.uStormWind.value = storm;
       const at = camera.position;
       camera.getWorldDirection(dir);
-      const dx = at.x - lastStream.x;
-      const dz = at.z - lastStream.z;
-      const moved = dx * dx + dz * dz >= RESTREAM_DISTANCE * RESTREAM_DISTANCE;
-      const turned = dir.dot(lastDir) < Math.cos(RESTREAM_TURN);
-      if (!moved && !turned && camera.aspect === lastAspect) return;
+      const moved = at.distanceToSquared(lastStream) >= RESTREAM_DISTANCE * RESTREAM_DISTANCE;
+      const turned = dir.dot(lastDir) < RESTREAM_DOT;
+      if (!moved && !turned && camera.aspect === lastAspect && reflecting === wasReflecting) return;
       lastAspect = camera.aspect;
+      wasReflecting = reflecting;
       // A whole island out of draw range: empty its buffers once, then skip it.
       const ox = Math.max(x0 - at.x, 0, at.x - x1);
       const oz = Math.max(z0 - at.z, 0, at.z - z1);
@@ -367,14 +388,18 @@ export function buildVegetation(
             continue;
           }
           sphere.center.set(g.xs[i]!, g.cys[i]!, g.zs[i]!);
-          sphere.radius = g.radii[i]!;
-          g.seen[i] = frustum.intersectsSphere(sphere) ||
-            (at.y > SEA_LEVEL && reflectionFrustum?.intersectsSphere(sphere)) ? 1 : 0;
+          // Cover the camera movement allowed before the next stream update.
+          sphere.radius = g.radii[i]! + RESTREAM_DISTANCE;
+          g.seen[i] = frustum.intersectsSphere(sphere) ? MAIN_VIEW : 0;
+          if (reflecting && sphere.center.y + sphere.radius > SEA_LEVEL && reflectionFrustum?.intersectsSphere(sphere)) {
+            g.seen[i] = g.seen[i]! | REFLECTED_VIEW;
+          }
         }
         for (const b of g.buckets) {
-          write(b.mesh, g, b.near, b.far, true);
+          write(b.mesh, g, b.near, b.far, MAIN_VIEW);
+          if (b.reflection) write(b.reflection, g, b.near, b.far, REFLECTED_VIEW);
           // Shadows fall into view from outside it: distance only, and only when we moved.
-          if (b.shadow && moved) write(b.shadow, g, b.near, Math.min(b.far, t.shadowDistance * shadowScale), false);
+          if (b.shadow && moved) write(b.shadow, g, b.near, Math.min(b.far, t.shadowDistance * shadowScale));
         }
       }
     },

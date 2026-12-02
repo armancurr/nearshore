@@ -131,3 +131,7 @@ The coast and atmosphere pass adds shared wave run-up, wet-sand response, shorel
 The next coastal pass adds smaller, grouped beach wash, one shared animated waterline for swimming fog and shading, bounded footprints and wakes, dune grass tufts, close-range rock and gravel relief, species-specific leaf palettes, and steadier distant shadows. Motorboats return with railings, fenders and a clothed coastal rider.
 
 The opening screen previews the coast while assets and shaders load, then fades to a live camera orbit. The solo match starts when the player enters. The in-game clock and weather sit in the upper right and the five-slot hotbar stays centered at the bottom. A small ambient bird flock appears in fair daylight. Water filters distant waves and reflections to reduce shimmer while moving, while grass keeps its density and skips tiles outside the camera view.
+
+The left-side graphics gear offers three presets. High keeps the Ultra look, Medium uses lighter rendering, and Low drops dynamic shadows and cuts terrain, grass and water workload. The browser remembers the choice, and the panel explains when applying it restarts the current run.
+
+High uses earlier distant LODs and a shorter view and shadow range. Each camera receives its own visible vegetation, and the ocean pass stops when the water leaves the view. The renderer explicitly outputs sRGB.

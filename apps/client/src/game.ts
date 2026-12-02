@@ -38,6 +38,7 @@ import { INTERPOLATION_DELAY_MS, joinMatch, type NetGame } from './net/net-game.
 import { matchSocketUrl } from './net/session.ts';
 import { createAvatars } from './world/avatars.ts';
 import type { Hud } from './hud/hud.ts';
+import type { GraphicsSettings } from './hud/graphics-settings.ts';
 import { palette } from './theme/palette.ts';
 import { createSky } from './world/sky.ts';
 import { createTerrainMaterial, createTerrainMesh, loadTerrainTextures } from './world/terrain.ts';
@@ -52,7 +53,6 @@ import { createPiers, loadMarinaModels } from './world/marina.ts';
 import { createVehicles, VEHICLE_KINDS, type Vehicle } from './world/vehicles.ts';
 import { warmUp } from './render/warmup.ts';
 import { createFrameMetrics } from './render/frame-metrics.ts';
-import { graphicsQuality } from './render/quality.ts';
 import type { Interactable } from './player/interact.ts';
 import { loadItemModels, renderItemIcons } from './world/props.ts';
 import { createWorldItemsView } from './world/world-items.ts';
@@ -125,7 +125,7 @@ function matchUrl(seed: number): string {
  * server owns movement and the clock (Phase 4), while items and the escape
  * are still local to each player for now.
  */
-export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: GameOptions) {
+export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: GameOptions, graphics: GraphicsSettings) {
   let net: NetGame | null = null;
   if (options.match) {
     hud.setLoading(`Joining match “${options.match}”…`);
@@ -145,7 +145,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const mainIsland = archipelago.islands[0]!.terrain;
   const spawn = spawnFor(world.spawns, seed, net?.seat ?? 0);
 
-  const quality = graphicsQuality(window.location.search);
+  const { quality } = graphics;
   if (new URLSearchParams(window.location.search).get('stats') === '1') {
     hud.toggleDebug();
     hud.setDebug('Sampling frame timings…');
@@ -154,18 +154,20 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const anisotropy = Math.min(quality.anisotropy, renderer.capabilities.getMaxAnisotropy());
   const frameMetrics = createFrameMetrics(renderer.getContext());
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.shadowMap.enabled = true;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = quality.shadowSize > 0;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   // Two passes per frame (world + held item): reset the stats once per frame ourselves.
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(72, 1, 0.1, quality.detail ? 2300 : 1500);
+  const camera = new THREE.PerspectiveCamera(72, 1, 0.1, quality.far);
   camera.layers.enable(GROUND_DETAIL_LAYER);
 
-  const sky = createSky(scene, palette, quality.detail);
-  const shadowSize = Math.min(quality.shadowSize, renderer.capabilities.maxTextureSize);
-  sky.light.shadow.mapSize.setScalar(shadowSize);
+  const sky = createSky(scene, palette, quality.detail, quality.far);
+  if (renderer.shadowMap.enabled) {
+    sky.light.shadow.mapSize.setScalar(Math.min(quality.shadowSize, renderer.capabilities.maxTextureSize));
+  }
   const orbit = nearshoreOrbit(archipelago);
   const ship = features.nearshore ? createNearshoreShip(scene, palette) : null;
   // Weather (Phase 9): the seeded forecast, and the rain and lightning drawn from it.
@@ -175,7 +177,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const weatherView = createWeatherView(scene, palette, (x, z) => archipelago.heightAt(x, z));
   let lastWeatherMs = 0;
   const groundAtlas = createGroundAtlas(archipelago, world.clearings);
-  const water = createWater(groundAtlas, palette, quality.detail);
+  const water = createWater(groundAtlas, palette, quality.detail, quality.waterSegments);
   scene.add(water.mesh);
   const grass = createGrassField(groundAtlas, palette, quality.grassSpacing, quality.detail);
   grass.group.traverse((object) => object.layers.set(GROUND_DETAIL_LAYER));
@@ -196,7 +198,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     loadMarinaModels(anisotropy),
   ]);
   const terrainSurface = createTerrainMaterial(terrainTextures, palette, quality.detail);
-  const lodScale = quality.detail ? 1.5 : 1;
+  const { lodScale, drawScale } = quality;
   for (const island of archipelago.islands) scene.add(createTerrainMesh(island.terrain, terrainSurface.material, lodScale));
 
   const models = new Map([...plantModels, ...rockModels, ...treeModels]);
@@ -206,9 +208,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const v = buildVegetation(island.terrain, set, models, palette, {
       clearings: world.clearings,
       lodScale,
-      drawScale: quality.detail ? 1.35 : 1,
+      drawScale,
       reflections: quality.detail,
-      shadowScale: quality.detail ? 2.2 : 1,
+      shadowScale: quality.detail ? 1.3 : renderer.shadowMap.enabled ? 1 : 0,
     });
     scene.add(v.group);
     return v;
@@ -279,6 +281,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   }
 
   const input = new InputManager(canvas);
+  graphics.onOpen(() => input.release());
   /** Set once the match is decided; the loop keeps rendering the world behind the result screen. */
   let ended: MatchOutcome | null = null;
   let started = false;
@@ -290,6 +293,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   playButton.addEventListener('click', requestPlay);
   input.onActiveChange((active) => {
     started ||= active;
+    if (active) graphics.markPlayed();
     if (!ended) hud.setPlaying(active, started);
   });
 
@@ -590,8 +594,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     last = now;
 
     renderer.info.reset();
-    input.poll();
+    const settingsOpen = graphics.open;
+    input.poll(settingsOpen);
     if (input.pressed('pause')) input.release();
+    const controlsActive = input.active && !settingsOpen;
     if (input.pressed('debugOverlay')) {
       hud.toggleDebug();
       frameMetrics.reset();
@@ -625,7 +631,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       net?.reconcile(player);
       accumulator += dt;
       while (accumulator >= STEP) {
-        const move = input.active && !ended ? input.move() : zero;
+        const move = controlsActive && !ended ? input.move() : zero;
         if (driving === null) {
           const used = player.fixedStep({ move, sprint: input.held('sprint'), jump: input.consume('jump') });
           net?.recordInput(used, player.pitch);
@@ -685,7 +691,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
     // The match clock stops when it's decided.
     if (!ended || ended.kind === 'lost') {
-      elapsedMs = net ? serverElapsed() : Math.min(elapsedMs + (opening ? 0 : dt * 1000 * timeScale), MATCH_DURATION_MS);
+      elapsedMs = net ? serverElapsed() : Math.min(elapsedMs + (opening || settingsOpen ? 0 : dt * 1000 * timeScale), MATCH_DURATION_MS);
     }
     const { outcome, entry: decided } = escapes.outcome(elapsedMs);
     if (outcome.kind === 'escaped') {
@@ -733,6 +739,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const immersion = THREE.MathUtils.smoothstep(surface - eye.y, -0.075, 0.14) *
       THREE.MathUtils.smoothstep(depth, 0, 0.2);
     const skyState = skyStateAt(opening ? visualTime : elapsedMs);
+    camera.updateMatrixWorld();
     sky.update(skyState, immersion, opening ? camera.position : feet, seconds, weather, weatherView.flash);
     shoreBirds.update(seconds, skyState.daylight, weather.storm, immersion);
     terrainSurface.updateWeather(seconds, swell, weather.rain, dt);
@@ -764,12 +771,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     worldItems.update(camera.position);
     if (net) avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS));
 
-    camera.updateMatrixWorld();
     grass.update(camera, seconds, sky.lighting, weather.storm);
     camera.getWorldDirection(viewDir);
-    for (const v of vegetation) v.update(camera, seconds, sky.lighting, weather.storm);
+    for (const v of vegetation) v.update(camera, seconds, sky.lighting, weather.storm, water.reflecting);
     escapes.beginFrame(elapsedMs);
-    const playing = !aboard && !ended;
+    const playing = controlsActive && !aboard && !ended;
     if (driving !== null && playing) {
       hud.setPrompt(VEHICLE_KINDS[driving.kind].leave, 'E');
       if (input.pressed('interact')) leaveVehicle();
@@ -829,6 +835,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       window.removeEventListener('resize', resize);
       canvas.removeEventListener('click', requestPlay);
       playButton.removeEventListener('click', requestPlay);
+      graphics.onOpen(undefined);
       input.dispose();
       water.dispose();
       grass.dispose();

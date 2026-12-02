@@ -180,7 +180,7 @@ const skyFragment = /* glsl */ `
  * Sky dome, sun/moon light, hemisphere light and fog, all driven by a
  * `SkyState` from the sim and colors from the palette.
  */
-export function createSky(scene: THREE.Scene, palette: Palette, detail: boolean) {
+export function createSky(scene: THREE.Scene, palette: Palette, detail: boolean, viewDistance: number) {
   const keys = {
     dawn: toBlended(palette.lighting.dawn),
     day: toBlended(palette.lighting.day),
@@ -238,7 +238,7 @@ export function createSky(scene: THREE.Scene, palette: Palette, detail: boolean)
   scene.add(hemi);
 
   const light = new THREE.DirectionalLight();
-  const shadowRange = detail ? 92 : SHADOW_RANGE;
+  const shadowRange = detail ? 76 : SHADOW_RANGE;
   light.castShadow = true;
   light.shadow.bias = -0.0004;
   light.shadow.normalBias = 0.06;
@@ -345,7 +345,7 @@ export function createSky(scene: THREE.Scene, palette: Palette, detail: boolean)
       const murk = Math.min(1, weather.fog);
       fog.color.copy(current.skyHorizon).lerp(fogBank, murk * (0.08 + 0.3 * state.daylight));
       fog.near = THREE.MathUtils.lerp(current.fogNear, Math.min(current.fogNear, 26), murk);
-      const clearDistance = current.fogFar * (1 + (detail ? state.daylight * 0.35 : 0));
+      const clearDistance = Math.min(current.fogFar, viewDistance * 0.88);
       const bankDistance = Math.min(clearDistance, THREE.MathUtils.lerp(190, 360, state.daylight));
       fog.far = THREE.MathUtils.lerp(clearDistance, bankDistance, murk * 0.82) * (1 - weather.rain * 0.22);
       uniforms.uHorizon.value.copy(fog.color);

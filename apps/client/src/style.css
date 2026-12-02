@@ -15,6 +15,11 @@ body {
   background: Canvas;
 }
 
+:root {
+  --hud-top: max(14px, env(safe-area-inset-top));
+  --hud-left: max(14px, env(safe-area-inset-left));
+}
+
 #scene {
   position: fixed;
   inset: 0;
@@ -27,7 +32,6 @@ body {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  --hud-top: max(14px, env(safe-area-inset-top));
   --hud-right: max(14px, env(safe-area-inset-right));
 }
 
@@ -169,8 +173,6 @@ body {
   }
 }
 
-.overlay[data-state='loading'] .overlay-details,
-.overlay[data-state='error'] .overlay-details,
 .overlay:not([data-state='loading']) .overlay-progress,
 .overlay-action:empty {
   display: none;
@@ -210,8 +212,7 @@ body {
 
 .overlay-card h1,
 .overlay-card .tagline,
-.overlay-action,
-.overlay-details summary {
+.overlay-action {
   text-shadow: 0 2px 8px var(--ui-overlay);
 }
 
@@ -226,56 +227,208 @@ body {
   cursor: pointer;
 }
 
-.overlay-details {
-  max-width: 100%;
-  font-size: 13px;
+#graphics-toggle,
+#graphics-settings {
+  --graphics-surface: color-mix(in srgb, Canvas 85%, var(--ui-overlay));
+  color: var(--ui-text);
+  background: var(--graphics-surface);
+  border: 1px solid var(--ui-slotBorder);
 }
 
-.overlay-details summary {
-  margin-bottom: 6px;
+#graphics-toggle {
+  position: fixed;
+  top: var(--hud-top);
+  left: var(--hud-left);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 9px;
   cursor: pointer;
 }
 
-.overlay-details .hud-status {
-  margin-top: 6px;
+#graphics-settings {
+  width: min(560px, calc(100% - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: clamp(16px, 4vw, 26px);
+  border-radius: 16px;
+  box-shadow: 0 12px 36px var(--ui-overlay);
+}
+
+#graphics-settings::backdrop {
+  background: color-mix(in srgb, var(--ui-overlay) 72%, transparent);
+}
+
+body:has(#graphics-settings[open]) .overlay-card {
+  visibility: hidden;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#settings-title {
+  margin: 0;
+  font-size: 23px;
+}
+
+#graphics-close,
+.settings-tabs button {
+  color: var(--ui-textMuted);
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+#graphics-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  font-size: 24px;
+  line-height: 1;
+}
+
+#graphics-close:hover,
+.settings-tabs button:hover {
+  color: var(--ui-text);
+  background: var(--ui-slot);
+}
+
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 14px 0 18px;
+  border-bottom: 1px solid var(--ui-slotBorder);
+}
+
+.settings-tabs button {
+  padding: 9px 13px 10px;
+  border-bottom: 2px solid transparent;
+}
+
+.settings-tabs button[aria-selected='true'] {
+  color: var(--ui-text);
+  border-bottom-color: var(--ui-slotSelected);
+}
+
+.graphics-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.graphics-options label {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 9px;
+  min-height: 105px;
+  padding: 11px;
+  border: 1px solid var(--ui-slotBorder);
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.graphics-options label:has(:checked) {
+  border-color: var(--ui-slotSelected);
+  background: var(--ui-slot);
+}
+
+.graphics-options input {
+  margin: 0;
+  accent-color: var(--ui-text);
+}
+
+.graphics-options strong,
+.graphics-options small {
+  display: block;
+}
+
+.graphics-options small,
+#graphics-reload,
+.settings-connection {
+  color: var(--ui-textMuted);
+  font-size: 12px;
+}
+
+.graphics-options small {
+  margin-top: 4px;
+  line-height: 1.35;
+}
+
+.graphics-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+#graphics-reload {
+  margin: 0;
+  flex: 1 1 140px;
+}
+
+#graphics-apply {
+  padding: 8px 17px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--graphics-surface);
+  background: var(--ui-text);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+#graphics-apply:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .overlay[data-state='error'] .overlay-action {
   color: var(--ui-error);
 }
 
-.controls,
-.hud-status {
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: var(--ui-panel);
-  font-size: 13px;
+.controls-grid {
   display: grid;
-  gap: 4px;
-  text-align: left;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 16px;
 }
 
-.controls div,
-.hud-status div {
+.controls-grid h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.control-bindings {
+  margin: 0;
+}
+
+.control-bindings div {
   display: flex;
-  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--ui-slotBorder);
+  font-size: 12px;
 }
 
-.controls dt,
-.hud-status dt {
-  width: 64px;
-  flex: none;
+.control-bindings dd {
+  margin: 0;
+  text-align: right;
   color: var(--ui-textMuted);
 }
 
-.controls dd,
-.hud-status dd {
-  margin: 0;
-}
-
-.hud-status dd {
-  font-family: ui-monospace, monospace;
+.control-bindings kbd {
+  color: var(--ui-text);
 }
 
 [data-state='ok'] {
@@ -425,9 +578,9 @@ body {
 /* Current objective, top left. */
 .hud-objective {
   position: absolute;
-  top: 16px;
-  left: 16px;
-  max-width: calc(50% - 110px);
+  top: var(--hud-top);
+  left: calc(var(--hud-left) + 48px);
+  max-width: clamp(80px, calc(100vw - 245px), 460px);
   padding: 6px 12px;
   border-radius: 8px;
   background: var(--ui-panel);

@@ -4,7 +4,7 @@ import { COASTAL_SURFACE_GLSL, shoreBreaker, shoreRunup } from './coastal-surfac
 import { createRng, SEA_LEVEL } from '@nearshore/sim';
 import { GROUND_ATLAS_GLSL, groundAtlasUniforms, type GroundAtlas } from './ground-atlas.ts';
 import type { Palette } from '../theme/palette.ts';
-import { GROUND_DETAIL_LAYER } from '../render/layers.ts';
+import { GROUND_DETAIL_LAYER, REFLECTED_VEGETATION_LAYER } from '../render/layers.ts';
 
 /**
  * Sea surface (§3.1). One camera-following mesh with a custom shader:
@@ -77,9 +77,12 @@ export interface WaterLighting {
   ambient: THREE.Color;
 }
 
-export function createWater(ground: GroundAtlas, palette: Palette, detail: boolean) {
+export function createWater(ground: GroundAtlas, palette: Palette, detail: boolean, segments: number) {
   const w = palette.water;
   const atlas = groundAtlasUniforms(ground);
+  const viewProjection = new THREE.Matrix4();
+  const frustum = new THREE.Frustum();
+  const surfaceBounds = new THREE.Box3();
   const ripples = createRippleTexture(RIPPLE_SIZE, 7);
   const wakes = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0));
   let nextWake = 0;
@@ -121,7 +124,7 @@ export function createWater(ground: GroundAtlas, palette: Palette, detail: boole
     defines: {
       WAVE_COUNT: WAVES.length,
       WAKE_COUNT: wakes.length,
-      WATER_CELL_GROWTH: CELL_GROWTH.toFixed(8),
+      WATER_CELL_GROWTH: Math.max(CELL_GROWTH, (2 * Math.PI) / segments).toFixed(8),
       WATER_CELL_BASE: INNER_STEP.toFixed(2),
       SEA_LEVEL: SEA_LEVEL.toFixed(3),
       ...(detail ? { WATER_DETAIL: 1 } : {}),
@@ -132,7 +135,7 @@ export function createWater(ground: GroundAtlas, palette: Palette, detail: boole
   Object.assign(material.uniforms, uniforms);
   material.name = 'water';
 
-  const geometry = createPolarGrid(detail ? 224 : SEGMENTS);
+  const geometry = createPolarGrid(segments);
   const reflector = detail
     ? new Reflector(geometry.rotateX(Math.PI / 2), { clipBias: 0.002, multisample: 0 })
     : null;
@@ -151,7 +154,9 @@ export function createWater(ground: GroundAtlas, palette: Palette, detail: boole
     reflector.onBeforeRender = (...args) => {
       // The refraction-only view cannot see this reflection. Avoid a second scene draw.
       if (uniforms.uReflectionActive.value > 0 && uniforms.uImmersion.value < 0.999) {
-        reflector.getReflectionCamera(args[2]).layers.disable(GROUND_DETAIL_LAYER);
+        const layers = reflector.getReflectionCamera(args[2]).layers;
+        layers.disable(GROUND_DETAIL_LAYER);
+        layers.enable(REFLECTED_VEGETATION_LAYER);
         renderReflection(...args);
       }
     };
@@ -163,6 +168,9 @@ export function createWater(ground: GroundAtlas, palette: Palette, detail: boole
 
   return {
     mesh,
+    get reflecting() {
+      return detail && mesh.visible && uniforms.uReflectionActive.value > 0 && uniforms.uImmersion.value < 0.999;
+    },
     wake(x: number, z: number, seconds: number, strength: number) {
       wakes[nextWake]!.set(x, z, seconds, strength);
       nextWake = (nextWake + 1) % wakes.length;
@@ -182,6 +190,12 @@ export function createWater(ground: GroundAtlas, palette: Palette, detail: boole
     update(camera: THREE.Camera, lighting: WaterLighting, seconds: number, swell: number, immersion: number) {
       mesh.position.x = camera.position.x;
       mesh.position.z = camera.position.z;
+      const waveMargin = Math.max(1, swell) * 2;
+      const extent = RADIUS * 1.06;
+      surfaceBounds.min.set(camera.position.x - extent, SEA_LEVEL - waveMargin, camera.position.z - extent);
+      surfaceBounds.max.set(camera.position.x + extent, SEA_LEVEL + waveMargin, camera.position.z + extent);
+      viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      mesh.visible = frustum.setFromProjectionMatrix(viewProjection).intersectsBox(surfaceBounds);
       uniforms.uTime.value = seconds;
       uniforms.uSwell.value = swell;
       uniforms.uImmersion.value = immersion;

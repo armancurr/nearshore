@@ -114,6 +114,7 @@ export class InputManager {
   /** Leaves play mode (pointer lock and gamepad play). */
   release(): void {
     this.padActive = false;
+    this.releaseAll();
     if (this.pointerLocked) document.exitPointerLock();
     else this.emitActive();
   }
@@ -123,8 +124,8 @@ export class InputManager {
     return () => this.lockListeners.delete(listener);
   }
 
-  poll(): void {
-    this.pad = firstGamepad();
+  poll(suspended = false): void {
+    this.pad = suspended ? null : firstGamepad();
     if (this.pad && !this.padActive && !this.pointerLocked && this.pad.buttons.some((b) => b.pressed)) {
       this.padActive = true;
       this.emitActive();
@@ -133,7 +134,7 @@ export class InputManager {
     this.justPressed.clear();
     for (const action of ACTIONS) {
       const debug = action === 'debugOverlay';
-      const v = this.active || debug ? this.resolve(this.bindings[action], debug) : 0;
+      const v = !suspended && (this.active || debug) ? this.resolve(this.bindings[action], debug) : 0;
       this.values.set(action, v);
       const isHeld = v > 0.5;
       if (isHeld && !this.prevHeld.has(action)) {

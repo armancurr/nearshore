@@ -45,16 +45,15 @@ In development, open `http://localhost:5173`. Vite serves the browser and proxie
 
 ## Graphics and profiling
 
-| URL option | Resolution cap | Sun shadow map | Texture filtering | Grass |
+| Preset | Resolution cap | Sun shadow map | Texture filtering | Grass |
 |---|---:|---:|---:|---|
-| `quality=performance` | 1× | 1024² | Up to 4× anisotropic | Wider-spaced blades, MSAA off |
-| `quality=balanced` | 1.5× | 2048² | Up to 8× anisotropic | Full density, MSAA requested |
-| `quality=high` | 2× | 3072² | Up to 16× anisotropic | Full density, MSAA requested |
-| `quality=ultra` or omitted | 3×, up to 12 MP | 4096² | 2K terrain scans and up to 16× anisotropic | Curved, twisted blades and translucent tips |
+| Low | 0.8× | Off | Up to 2× anisotropic | Sparse tufts, MSAA off |
+| Medium | 1.5× | 2048² | Up to 8× anisotropic | Moderately spaced tufts, MSAA requested |
+| High | 3×, up to 12 MP | 4096² | 2K terrain scans and up to 16× anisotropic | Full curved blades and translucent tips |
 
-Ultra captures planar reflections of the scene and distorts them with water normals. Its shoreline shader adds depth-dependent transparency, caustics and broken foam. Tree and bush LOD switches are 20% farther away, and ground materials include close-scale normal detail. Weather changes fog visibility, sky fill and terrain wetness in every mode. Use `scale=0.5` through `scale=1` to control the viewport resolution independently of the preset.
+The left-side gear or F2 opens Settings, with Graphics and Controls tabs. Applying a preset reloads the scene to change renderer context and asset settings. Only the selected preset is written to local storage. When storage is unavailable the current URL carries the selection. `quality=low`, `quality=medium` and `quality=high` override the saved choice. Existing `performance`, `balanced` and `ultra` links still select the corresponding tier. Use `scale=0.5` through `scale=1` for profiling at a reduced viewport resolution.
 
-Resolution also respects the display pixel ratio and filtering respects the WebGL capability. At Retina 2×, balanced shades 56.25% as many output pixels as the old 2× cap. Grass skips atlas, wind, and lighting work as early as its rejection criteria allow. The performance preset reduces the submitted grass triangles from about 4.7 million to 2.6 million by increasing lattice spacing while preserving the ring radii. The game shares one terrain material across islands. [WebGL back-buffer and batching guidance](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices)
+High keeps the Ultra close-range shading, including planar reflections, caustics and full-resolution materials. The High camera clips at 1,200 m, with fog covering the far edge and coarser terrain and foliage starting sooner. Medium uses sky-based reflections and keeps dynamic shadows. Low also reduces the water geometry and switches terrain and plants to their cheaper LODs sooner. Resolution respects the display pixel ratio and filtering respects the WebGL capability. The game shares one terrain material across islands. [WebGL back-buffer and batching guidance](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices)
 
 Use `F3` or `?stats=1`. The overlay refreshes roughly twice a second and shows sampled FPS, p95 frame interval, CPU update/DOM and render submission, GPU render time when the browser exposes timer queries, drawing-buffer resolution, draw and triangle counts, resident resource counts and multiplayer RTT. Submitted counts include clipped geometry and shadow or viewmodel passes. Texture counts represent renderer resources. GPU timer results measure the render commands independently of CPU time. [WebGL disjoint timer queries](https://developer.mozilla.org/en-US/docs/Web/API/EXT_disjoint_timer_query)
 
@@ -118,6 +117,6 @@ Shore waves run up in small irregular groups and lose height over the inner beac
 
 Clear-air fog starts farther from the player and uses a separate range from underwater haze. Ultra keeps terrain and tree detail farther out and aligns shadow movement to shadow-map texels. Its short-range terrain relief uses the source scan height channel to shift texture samples. The simulated surface and collisions stay on the authoritative terrain mesh. Grass uses two- or three-blade tufts with a minimum root elevation above the bare sand strip.
 
-Ultra blends out short wave components as the polar grid gets too coarse to represent them. Reflections use mip filtering and less normal distortion at distance so a moving camera samples fewer sharp changes. The mirrored pass draws the sky, land, rocks and trees while omitting grass and footprints. Main-pass grass tiles reuse the same world lattice and submit only tiles that could be visible.
+Ultra blends out short wave components as the polar grid gets too coarse to represent them. Reflections use mip filtering and less normal distortion at distance so a moving camera samples fewer sharp changes. The main and mirrored cameras stream separate vegetation instances. When the water surface is outside the main camera's view, the ocean and its reflection pass are skipped. Main-pass grass tiles reuse the same world lattice and submit only tiles that could be visible. Off-screen casters can still cast visible shadows within the local shadow range.
 
 The opening screen uses an in-game coastal image during world generation, model loading and graphics warm-up, then reveals a live orbit. The stylesheet and image load before the game initializes. Production builds fingerprint model and texture URLs, and the Worker serves them with immutable HTTP cache headers. The browser can reuse the downloaded files across visits. Shader preparation still happens for each new WebGL context. [Cloudflare static asset headers](https://developers.cloudflare.com/workers/static-assets/headers/)
