@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { EscapeDef, ItemDef } from '@nearshore/content';
 import { MATCH_DURATION_MS } from '@nearshore/shared';
-import type { MatchOutcome, SiteLayout, Terrain, Vec3 } from '@nearshore/sim';
+import type { LaunchHold, MatchOutcome, SiteLayout, Terrain, Vec3 } from '@nearshore/sim';
 import type { Hud } from '../hud/hud.ts';
 import type { MapMarker } from '../hud/map.ts';
 import type { InputManager } from '../input/input.ts';
@@ -27,6 +27,8 @@ export interface EscapesDeps {
   props: ItemModels;
   ground: Pick<Terrain, 'heightAt'>;
   islandName(index: number): string;
+  /** Lightning: holds the countdown of escapes whose launch has `weatherHold`. */
+  held?: LaunchHold;
 }
 
 /** The site's look, by the layout's kind. */
@@ -68,6 +70,7 @@ export function createEscapes(deps: EscapesDeps) {
       matchSeed: deps.matchSeed,
       padRadius: layout.padRadius,
       where: `${def.where}, ${island}`,
+      held: deps.held,
     });
     const launchView = createLaunchView(deps.scene, site, deps.ground, deps.palette);
     return { def, layout, site, escape, launchView, island };
@@ -85,14 +88,14 @@ export function createEscapes(deps: EscapesDeps) {
     /**
      * The escape counting down to liftoff, if any, with the ms left and
      * whether the player is aboard: at once for a `board` launch, only for
-     * the pickup at the end of a `hold` one.
+     * the pickup at the end of a `hold` one; `holding` while lightning stops the clock.
      */
-    launching(elapsedMs: number): { entry: Entry; remainingMs: number; aboard: boolean } | null {
+    launching(elapsedMs: number): { entry: Entry; remainingMs: number; aboard: boolean; holding: boolean } | null {
       for (const entry of entries) {
         const remainingMs = entry.escape.launchRemaining(elapsedMs);
         if (remainingMs === null) continue;
         const aboard = entry.def.launch.mode === 'board' || remainingMs <= entry.site.launch.cinematicLead * 1000;
-        return { entry, remainingMs, aboard };
+        return { entry, remainingMs, aboard, holding: entry.escape.holding(elapsedMs) };
       }
       return null;
     },

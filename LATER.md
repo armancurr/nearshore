@@ -43,3 +43,5 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Launch windows: only dock when the Nearshore is overhead (or within reach), so timing a launch to its pass matters
 - Radio Mast hold: something to defend the landing zone against once wildlife exists (§4 "defend the landing zone")
 - Real tunnel caves that go into a hill (needs holes in the terrain heightmap, or mesh terrain pieces); rock shelters stand in for now.
+- Wildlife (2026-12-02: "Animals will be done later"): which animals and how dangerous, still to decide.
+- Weather: swimming harder in a rough sea (needs the server to know the match clock to stay in step), thunder and rain sound (no audio yet), wind as its own weather (gusts pushing boats and the balloon), wet ground darkening, rain ripples on the sea.

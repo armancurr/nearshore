@@ -283,6 +283,10 @@ export function createPlaces(places: readonly Place[], palette: Palette, props: 
   let current: Place | undefined;
   return {
     group: root,
+    /** 0..1: how far the player is indoors (under a roof or a rock slab), eased. */
+    get indoors() {
+      return level;
+    },
     update(position: THREE.Vector3, dt: number) {
       const here = places.find((p) => Math.abs(position.y - p.center.y - 1) < 2.5 && inside(p, position.x, position.z));
       if (here) current = here;

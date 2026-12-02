@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SEA_LEVEL, smoothstep, type SkyState } from '@nearshore/sim';
+import { SEA_LEVEL, smoothstep, type SkyState, type WeatherState } from '@nearshore/sim';
 import type { LightingKey, Palette } from '../theme/palette.ts';
 
 /** Half-size of the sun's shadow box around the player, in meters. */
@@ -144,7 +144,10 @@ export function createSky(scene: THREE.Scene, palette: Palette) {
     dusk: toBlended(palette.lighting.dusk),
     night: toBlended(palette.lighting.night),
     collapse: toBlended(palette.lighting.collapse),
+    storm: toBlended(palette.lighting.storm),
   };
+  const fogBank = new THREE.Color(palette.weather.fog);
+  const flashColor = new THREE.Color(palette.weather.flash);
   const current = toBlended(palette.lighting.day);
   const scratch = toBlended(palette.lighting.day);
   const underwaterColor = new THREE.Color(palette.water.underwater);
@@ -224,12 +227,23 @@ export function createSky(scene: THREE.Scene, palette: Palette) {
      * @param camera Used for the underwater check and to center the dome.
      * @param seconds Wall-clock seconds, for cloud drift.
      */
-    update(state: SkyState, camera: THREE.Camera, focus: THREE.Vector3, seconds: number) {
+    update(state: SkyState, camera: THREE.Camera, focus: THREE.Vector3, seconds: number, weather: WeatherState, flash = 0) {
       const sunY = state.sunDir.y;
       const twilightKey = state.morning ? keys.dawn : keys.dusk;
       lerpKey(scratch, keys.night, twilightKey, smoothstep(-0.25, -0.02, sunY));
       lerpKey(current, scratch, keys.day, smoothstep(0.05, 0.3, sunY));
+      // Weather: overcast darkens toward the storm key (less so at night, which is dark already).
+      const overcast = Math.min(1, weather.cloud * 0.55 + weather.storm * 0.45) * (0.35 + 0.65 * state.daylight);
+      if (overcast > 0) lerpKey(current, current, keys.storm, overcast);
       if (state.collapse > 0) lerpKey(current, current, keys.collapse, state.collapse);
+      // A lightning flash washes the sky and the ambient light.
+      if (flash > 0) {
+        current.skyTop.lerp(flashColor, flash * 0.45);
+        current.skyHorizon.lerp(flashColor, flash * 0.55);
+        current.hemiSky.lerp(flashColor, flash * 0.6);
+        current.hemiIntensity += flash * 2.5;
+        current.cloudShade.lerp(flashColor, flash * 0.5);
+      }
 
       uniforms.uTop.value.copy(current.skyTop);
       uniforms.uHorizon.value.copy(current.skyHorizon);
@@ -238,9 +252,12 @@ export function createSky(scene: THREE.Scene, palette: Palette) {
       uniforms.uTime.value = seconds;
       uniforms.uSunDir.value.set(state.sunDir.x, state.sunDir.y, state.sunDir.z);
       uniforms.uMoonDir.value.set(state.moonDir.x, state.moonDir.y, state.moonDir.z);
-      uniforms.uSunVis.value = smoothstep(-0.05, 0.02, sunY) * (1 - state.collapse * 0.8);
-      uniforms.uMoonVis.value = smoothstep(-0.05, 0.05, state.moonDir.y);
-      uniforms.uStars.value = (1 - state.daylight) * smoothstep(-0.05, -0.2, sunY) * (1 - state.collapse * 0.7);
+      // Cloud hides the sun, the moon and the stars.
+      const clear = 1 - weather.cloud * 0.9;
+      uniforms.uCloudCover.value = THREE.MathUtils.lerp(palette.cloudCover, 1.05, weather.cloud);
+      uniforms.uSunVis.value = smoothstep(-0.05, 0.02, sunY) * (1 - state.collapse * 0.8) * clear;
+      uniforms.uMoonVis.value = smoothstep(-0.05, 0.05, state.moonDir.y) * clear;
+      uniforms.uStars.value = (1 - state.daylight) * smoothstep(-0.05, -0.2, sunY) * (1 - state.collapse * 0.7) * clear;
 
       hemi.color.copy(current.hemiSky);
       hemi.groundColor.copy(current.hemiGround);
@@ -270,9 +287,13 @@ export function createSky(scene: THREE.Scene, palette: Palette) {
         fog.near = 0;
         fog.far = palette.water.underwaterFar;
       } else {
-        fog.color.copy(current.skyHorizon);
-        fog.near = current.fogNear;
-        fog.far = current.fogFar;
+        // Fog banks and rain pull the fog in; a bank also greys it.
+        const murk = Math.min(1, weather.fog);
+        fog.color.copy(current.skyHorizon).lerp(fogBank, murk * 0.55 * (0.3 + 0.7 * state.daylight));
+        fog.near = THREE.MathUtils.lerp(current.fogNear, 2, murk);
+        fog.far = THREE.MathUtils.lerp(current.fogFar, 60, Math.min(1, murk * 1.3)) * (1 - weather.rain * 0.35);
+        uniforms.uHorizon.value.copy(fog.color);
+        uniforms.uTop.value.lerp(fog.color, murk * 0.75);
       }
       dome.visible = !underwater;
     },

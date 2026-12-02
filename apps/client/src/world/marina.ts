@@ -101,16 +101,16 @@ export function createBoats(marinas: readonly Marina[], models: MarinaModels, ar
     group,
     boats,
     /** One fixed step for the boat being driven (others drift to a stop where they are). */
-    step(world: CollisionWorld, driving: number | null, input: BoatInput, dt: number) {
+    step(world: CollisionWorld, driving: number | null, input: BoatInput, dt: number, speedScale = 1) {
       for (const b of boats) {
         b.prev = b.state;
         if (b.index === driving || b.state.speed !== 0 || b.state.turn !== 0) {
-          b.state = stepBoat(world, b.state, b.index === driving ? input : { throttle: 0, steer: 0 }, dt);
+          b.state = stepBoat(world, b.state, b.index === driving ? input : { throttle: 0, steer: 0 }, dt, speedScale);
         }
       }
     },
     /** Places every boat for this frame: interpolated between steps, riding the swell. */
-    update(alpha: number, dt: number, seconds: number, camera: THREE.Vector3) {
+    update(alpha: number, dt: number, seconds: number, camera: THREE.Vector3, swell = 1) {
       boats.forEach((b, i) => {
         const x = b.prev.x + (b.state.x - b.prev.x) * alpha;
         const z = b.prev.z + (b.state.z - b.prev.z) * alpha;
@@ -122,10 +122,10 @@ export function createBoats(marinas: readonly Marina[], models: MarinaModels, ar
         const fz = -Math.cos(yaw);
         const half = 2.6;
         const side = 1.1;
-        const bow = swellHeight(x + fx * half, z + fz * half, seconds, depth, dist);
-        const stern = swellHeight(x - fx * half, z - fz * half, seconds, depth, dist);
-        const right = swellHeight(x - fz * side, z + fx * side, seconds, depth, dist);
-        const left = swellHeight(x + fz * side, z - fx * side, seconds, depth, dist);
+        const bow = swellHeight(x + fx * half, z + fz * half, seconds, depth, dist, swell);
+        const stern = swellHeight(x - fx * half, z - fz * half, seconds, depth, dist, swell);
+        const right = swellHeight(x - fz * side, z + fx * side, seconds, depth, dist, swell);
+        const left = swellHeight(x + fz * side, z - fx * side, seconds, depth, dist, swell);
         const a = attitude[i]!;
         const speed = b.state.speed;
         const k = 1 - Math.exp(-4 * dt);

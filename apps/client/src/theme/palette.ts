@@ -82,7 +82,7 @@ export interface LightingKey {
   cloudShade: string;
 }
 
-export type LightingKeyName = 'dawn' | 'day' | 'dusk' | 'night' | 'collapse';
+export type LightingKeyName = 'dawn' | 'day' | 'dusk' | 'night' | 'collapse' | 'storm';
 
 /** Which ramp a nature-pack or rock-scan material is recolored with. */
 export type VegetationLook =
@@ -102,6 +102,14 @@ export interface Palette {
   stars: string;
   /** Cloud cover: 0 = clear, 1 = overcast. */
   cloudCover: number;
+  /** Weather (Phase 9): rain streaks, lightning, and the color fog banks fade to. */
+  weather: {
+    rain: string;
+    bolt: string;
+    /** What the sky and hemisphere light jump toward in a lightning flash. */
+    flash: string;
+    fog: string;
+  };
   water: {
     /** Body color of deep water, and of the shallows over sand. */
     deep: string;
@@ -331,6 +339,26 @@ export const palette: Palette = {
       cloudLit: flora.wine,
       cloudShade: sky.abyss,
     },
+    /** Heavy overcast: the day key darkened under storm cloud (blended in by the weather). */
+    storm: {
+      skyTop: mix(sky.dusk, land.slate, 0.5),
+      skyHorizon: mix(sky.dusk, land.mist, 0.3),
+      fogNear: 20,
+      fogFar: 480,
+      light: mix(land.mist, sky.dusk, 0.3),
+      lightIntensity: 0.9,
+      hemiSky: mix(sky.dusk, land.mist, 0.4),
+      hemiGround: land.slate,
+      hemiIntensity: 1.05,
+      cloudLit: mix(land.slate, land.mist, 0.35),
+      cloudShade: mix(sky.night, land.shadow, 0.5),
+    },
+  },
+  weather: {
+    rain: mix(land.mist, sky.glow, 0.25),
+    bolt: flora.bone,
+    flash: mix(flora.bone, sky.glow, 0.35),
+    fog: mix(land.mist, sky.dusk, 0.45),
   },
   sunDisc: flora.bone,
   moonDisc: land.mist,

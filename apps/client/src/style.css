@@ -59,6 +59,21 @@ body {
   color: var(--ui-error);
 }
 
+#clock-weather {
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ui-textMuted);
+}
+
+#clock-weather::before {
+  content: '· ';
+}
+
+#clock-weather[data-weather='storm'] {
+  color: var(--ui-warn);
+}
+
 #clock-scale {
   font-family: ui-monospace, monospace;
   font-size: 12px;

@@ -83,13 +83,14 @@ export function boatFits(world: CollisionWorld, x: number, z: number, yaw: numbe
   return true;
 }
 
-export function stepBoat(world: CollisionWorld, s: BoatState, input: BoatInput, dt: number): BoatState {
+/** One step. `speedScale` lowers the top speed in rough water (weather `boatSpeedScale`). */
+export function stepBoat(world: CollisionWorld, s: BoatState, input: BoatInput, dt: number, speedScale = 1): BoatState {
   const throttle = clamp1(input.throttle);
   const steer = clamp1(input.steer);
   let speed = s.speed;
 
   if (throttle > 0.05) {
-    const target = BOAT.maxSpeed * throttle;
+    const target = BOAT.maxSpeed * speedScale * throttle;
     speed = speed < target ? Math.min(target, speed + BOAT.accel * dt) : Math.max(target, speed - BOAT.drag * speed * dt);
     if (speed < 0) speed = Math.min(0, speed + BOAT.brake * dt);
   } else if (throttle < -0.05) {

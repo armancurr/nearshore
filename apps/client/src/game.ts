@@ -18,6 +18,15 @@ import {
   remainingFaults,
   SEA_LEVEL,
   skyStateAt,
+  boatSpeedScale,
+  lightningBetween,
+  lightningHolds,
+  swellScale,
+  weatherAt,
+  weatherForecast,
+  weatherName,
+  type Forecast,
+  type WeatherState,
   spawnFor,
   type MatchOutcome,
 } from '@nearshore/sim';
@@ -46,6 +55,7 @@ import { createMap } from './hud/map.ts';
 import { createNearshoreShip } from './world/nearshore-ship.ts';
 import { createPlaces } from './world/places.ts';
 import { createScanMaterials, createShore } from './world/scans.ts';
+import { createWeatherView } from './world/weather.ts';
 
 /** Fixed movement step (the render loop interpolates between steps); one input each. */
 const STEP = CHARACTER_STEP;
@@ -138,6 +148,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const sky = createSky(scene, palette);
   const orbit = nearshoreOrbit(archipelago);
   const ship = createNearshoreShip(scene, palette);
+  // Weather (Phase 9): the seeded forecast, and the rain and lightning drawn from it.
+  const seededForecast = weatherForecast(seed);
+  /** The forecast in play: the seeded one, or a fixed sky set from the dev console. */
+  let forecast: Forecast = seededForecast;
+  const weatherView = createWeatherView(scene, palette, (x, z) => archipelago.heightAt(x, z));
+  let lastWeatherMs = 0;
   const groundAtlas = createGroundAtlas(archipelago, world.clearings);
   const water = createWater(groundAtlas, palette);
   scene.add(water.mesh);
@@ -211,6 +227,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     props: itemModels,
     ground: archipelago,
     islandName: (i) => archipelago.islands[i]?.name ?? 'an island',
+    held: (ms) => lightningHolds(forecast, ms),
   });
   const interaction = createInteraction(hud);
   const map = createMap(archipelago, palette);
@@ -337,6 +354,19 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           player.yaw = p.yaw;
           player.pitch = -0.1;
         },
+        /** The weather now, and the whole forecast (match minute → state). */
+        weather: () => ({ now: weatherAt(forecast, elapsedMs), name: weatherName(weatherAt(forecast, elapsedMs)), forecast: forecast.keys.map((k) => ({ minute: k.ms / 60_000, ...k.state })) }),
+        /** Dev: hold the weather at fixed values (any of cloud, rain, fog, storm, 0..1); no argument goes back to the forecast. */
+        setWeather: (w?: Partial<WeatherState>) => {
+          if (!w) {
+            forecast = seededForecast;
+            return;
+          }
+          const state = { ...weatherAt(forecast, elapsedMs), ...w };
+          forecast = { seed, keys: [{ ms: 0, state }, { ms: MATCH_DURATION_MS, state }] };
+        },
+        /** How bright the current lightning flash is (0..1). */
+        flash: () => weatherView.flash,
         /** Lagoon rocks and driftwood (world positions). */
         shore: () => world.shore.map((p) => ({ model: p.model, look: p.look, x: p.x, y: p.y, z: p.z })),
         /** Stand by loot spot `spot` of place `index`, looking at it. */
@@ -494,6 +524,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     else if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
     if (!net && input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
 
+    const weather = weatherAt(forecast, elapsedMs);
     // Aboard: the player stops, the camera goes to the launch (a `hold` launch only for the pickup).
     const launch = escapes.launching(elapsedMs);
     const toLiftoffMs = launch?.remainingMs ?? null;
@@ -518,10 +549,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           const used = player.fixedStep({ move, sprint: input.held('sprint'), jump: input.consume('jump') });
           net?.recordInput(used, player.pitch);
         }
-        boats.step(world.collision, driving, { throttle: move.y, steer: move.x }, STEP);
+        boats.step(world.collision, driving, { throttle: move.y, steer: move.x }, STEP, boatSpeedScale(weather));
         accumulator -= STEP;
       }
-      boats.update(accumulator / STEP, dt, now / 1000, camera.position);
+      boats.update(accumulator / STEP, dt, now / 1000, camera.position, swellScale(weather));
       if (driving === null) {
         player.renderPosition(accumulator / STEP, dt, feet);
         camera.position.set(feet.x, feet.y + PLAYER_MOVEMENT.eyeHeight, feet.z);
@@ -580,16 +611,28 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         hud.setCountdown(t > DOCK_WATCH - 2 ? 'DOCKED' : null);
       } else {
         launchView.update(dt, toLiftoff, camera, sky.lighting, renderer.domElement.height);
-        hud.setCountdown(toLiftoff > 0 ? `T−${Math.ceil(toLiftoff)}` : sinceLiftoff < 2.5 ? 'LIFTOFF' : null);
+        hud.setCountdown(
+          toLiftoff > 0 ? `T−${Math.ceil(toLiftoff)}${launch?.holding ? ' · HOLDING · LIGHTNING' : ''}` : sinceLiftoff < 2.5 ? 'LIFTOFF' : null,
+        );
       }
     }
-    ship.update(shipPose, camera, sky.lighting.skyHorizon, now / 1000);
+    // Fog and storm cloud hide the Nearshore up at its altitude.
+    ship.update(shipPose, camera, sky.lighting.skyHorizon, now / 1000, Math.max(weather.fog * 0.9, weather.storm * 0.7, weather.cloud * 0.35));
     if (map.open) map.setShip(orbit.points, shipPose);
     hud.setCinematic(aboard || ended !== null);
 
+    // Lightning since last frame (none across a jump in the clock).
+    const strikes =
+      elapsedMs > lastWeatherMs && elapsedMs - lastWeatherMs < 2000
+        ? lightningBetween(forecast, lastWeatherMs, elapsedMs, 0, 0, archipelago.bound)
+        : [];
+    lastWeatherMs = elapsedMs;
+    weatherView.update(weather, camera, dt, now / 1000, strikes, placesView.indoors);
+    hud.setWeather(weatherName(weather));
+
     const skyState = skyStateAt(elapsedMs);
-    sky.update(skyState, camera, feet, now / 1000);
-    water.update(camera, sky.lighting, now / 1000);
+    sky.update(skyState, camera, feet, now / 1000, weather, weatherView.flash);
+    water.update(camera, sky.lighting, now / 1000, swellScale(weather));
     for (const v of vegetation) v.update(camera.position, now / 1000);
     grass.update(now / 1000);
     placesView.update(feet, dt);

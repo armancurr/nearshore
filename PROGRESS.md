@@ -85,7 +85,7 @@ Re-plan 2026-12-02: build the world solo first (map, escapes, the Nearshore, wor
 
 ## Phase 9 — Weather & Collapse
 
-- [ ] Weather system (rain, wind, fog, storms)
+- [x] Weather (2026-12-02: rain and storms, fog banks, clear/overcast; escalating with light effects): a seeded forecast in `sim/weather.ts` (keys every 2.5 min: often a dawn fog bank, clouds building, showers, a mid-match fog bank, then a storm from ~20 min with one lull). The sky darkens toward a storm key, clouds close in and hide the sun and moon, fog pulls in, rain streaks fall round the camera (not indoors), lightning strikes are seeded per half-second slot (bolts and a sky flash), the sea swell grows and boats lose top speed, the Nearshore fades into the murk, the HUD names the weather. Lightning holds the countdown of launches with `weatherHold` (Radio Mast pickup, Canopy Balloon) until it eases (`liftoffAtMs`)
 - [ ] Collapse events ramping up (earthquakes, fires, islands breaking apart)
 
 ## Phase 10 — Wildlife

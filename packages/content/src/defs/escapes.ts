@@ -164,6 +164,7 @@ export const escapes: z.input<typeof EscapeDef>[] = [
       countdownSeconds: 120,
       mode: 'hold',
       holdRadius: 24,
+      weatherHold: true,
     },
   },
   {
@@ -379,6 +380,6 @@ export const escapes: z.input<typeof EscapeDef>[] = [
         repair: { parts: [{ item: 'battery' }], tool: 'wrench', seconds: 8 },
       },
     ],
-    launch: { spot: 'basket', prompt: 'Climb into the basket and cast off', countdownSeconds: 12 },
+    launch: { spot: 'basket', prompt: 'Climb into the basket and cast off', countdownSeconds: 12, weatherHold: true },
   },
 ];

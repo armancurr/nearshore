@@ -45,7 +45,7 @@ const SEGMENTS = 160;
  * Height of the swell at (x, z), matching the water's vertex shader (vertical
  * part of the Gerstner sum), for things that float: boats.
  */
-export function swellHeight(x: number, z: number, seconds: number, depth: number, cameraDistance: number): number {
+export function swellHeight(x: number, z: number, seconds: number, depth: number, cameraDistance: number, swell = 1): number {
   const amp =
     THREE.MathUtils.smoothstep(depth, 0.2, 6) * (1 - THREE.MathUtils.smoothstep(cameraDistance, 140, 320));
   let y = 0;
@@ -53,7 +53,7 @@ export function swellHeight(x: number, z: number, seconds: number, depth: number
     const k = (Math.PI * 2) / w.length;
     const c = Math.sqrt(9.8 / k);
     const f = k * (w.dir[0] * x + w.dir[1] * z - c * seconds);
-    y += ((w.steepness * amp) / k) * Math.sin(f);
+    y += ((w.steepness * swell * amp) / k) * Math.sin(f);
   }
   return y;
 }
@@ -121,11 +121,12 @@ export function createWater(ground: GroundAtlas, palette: Palette) {
 
   return {
     mesh,
-    /** Follows the camera and takes the current sky lighting. */
-    update(camera: THREE.Camera, lighting: WaterLighting, seconds: number) {
+    /** Follows the camera and takes the current sky lighting; `swell` scales the waves (weather). */
+    update(camera: THREE.Camera, lighting: WaterLighting, seconds: number, swell = 1) {
       mesh.position.x = camera.position.x;
       mesh.position.z = camera.position.z;
       uniforms.uTime.value = seconds;
+      uniforms.uWaves.value.forEach((v, i) => (v.z = WAVES[i]!.steepness * swell));
       uniforms.uSkyTop.value.copy(lighting.skyTop);
       uniforms.uSkyHorizon.value.copy(lighting.skyHorizon);
       uniforms.uLightDir.value.copy(lighting.lightDir);

@@ -159,6 +159,8 @@ export const EscapeDef = z
          */
         mode: z.enum(['board', 'hold']).default('board'),
         holdRadius: z.number().positive().default(20),
+        /** Lightning stands the countdown still (drones and balloons need clear air). */
+        weatherHold: z.boolean().default(false),
       }),
   })
   .refine((e) => e.faultCount[1] <= e.faults.length, {

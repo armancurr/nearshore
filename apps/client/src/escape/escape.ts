@@ -6,6 +6,7 @@ import {
   inspectEscape,
   launchRemainingMs,
   matchOutcome,
+  type LaunchHold,
   missingForRepair,
   remainingFaults,
   repairStep,
@@ -42,6 +43,8 @@ export interface EscapeDeps {
   padRadius: number;
   /** Where the site is, for the objective line when far away, e.g. "on the summit of Harrow Ridge". */
   where: string;
+  /** Holds the countdown at a match time (lightning), for launches with `weatherHold`. */
+  held?: LaunchHold | undefined;
 }
 
 /**
@@ -49,12 +52,13 @@ export interface EscapeDeps {
  * players inspect, the repair spots (hold E with the parts and tool), the
  * launch, and the fault list in the HUD. Rules come from `@nearshore/sim`.
  */
-export function createEscape({ def, items, site, hud, icons, inventory, matchSeed, padRadius, where }: EscapeDeps) {
+export function createEscape({ def, items, site, hud, icons, inventory, matchSeed, padRadius, where, held: weatherHeld }: EscapeDeps) {
   let state: EscapeState = createEscapeState(def, matchSeed);
   const names = new Map(items.map((i) => [i.id, i.name]));
   const faultDefs = new Map(def.faults.map((f) => [f.id, f]));
   const countdownMs = def.launch.countdownSeconds * 1000;
   const hold = def.launch.mode === 'hold';
+  const held = def.launch.weatherHold ? weatherHeld : undefined;
   /** A `hold` launch's zone: around the launch spot. */
   const zone = site.spots.get(def.launch.spot)!;
   let open = false;
@@ -222,11 +226,16 @@ export function createEscape({ def, items, site, hud, icons, inventory, matchSee
 
     /** Ms left before liftoff, or null if not launching. */
     launchRemaining(elapsedMs: number): number | null {
-      return launchRemainingMs(state, elapsedMs, countdownMs);
+      return launchRemainingMs(state, elapsedMs, countdownMs, held);
+    },
+
+    /** True while lightning holds this escape's countdown. */
+    holding(elapsedMs: number): boolean {
+      return state.launchStartedMs !== null && held !== undefined && held(elapsedMs);
     },
 
     outcome(elapsedMs: number): MatchOutcome {
-      return matchOutcome(state, elapsedMs, countdownMs);
+      return matchOutcome(state, elapsedMs, countdownMs, held);
     },
 
     /** Call before interaction each frame. */
@@ -244,7 +253,7 @@ export function createEscape({ def, items, site, hud, icons, inventory, matchSee
     update(input: InputManager, feet: Vec3, time: number, focused: boolean) {
       const dist = Math.hypot(feet.x - site.center.x, feet.z - site.center.z);
       // A `hold` launch: stay in the zone until the pickup, or it's called off.
-      const remaining = launchRemainingMs(state, now, countdownMs);
+      const remaining = launchRemainingMs(state, now, countdownMs, held);
       const fromZone = Math.hypot(feet.x - zone.x, feet.z - zone.z);
       if (hold && remaining !== null && remaining > 0 && fromZone > def.launch.holdRadius) {
         state = abortLaunch(state);
@@ -269,7 +278,7 @@ export function createEscape({ def, items, site, hud, icons, inventory, matchSee
       hud.setObjective(
         launching
           ? hold
-            ? `Pickup inbound · ${clock} · ${edge < 6 ? `edge of the landing zone, ${Math.max(0, Math.round(edge))} m` : 'stay near the pad'}`
+            ? `${held?.(now) ? `Pickup holding for lightning · ${clock}` : `Pickup inbound · ${clock}`} · ${edge < 6 ? `edge of the landing zone, ${Math.max(0, Math.round(edge))} m` : 'stay near the pad'}`
             : ''
           : !state.inspected
             ? `${def.name} · ${near ? def.inspectHint : `${Math.round(dist)} m · ${where}`}`

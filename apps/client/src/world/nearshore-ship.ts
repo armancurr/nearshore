@@ -170,9 +170,9 @@ export function createNearshoreShip(scene: THREE.Scene, palette: Palette) {
     position: world,
     /**
      * Places the ship at its pose and fades it into the sky haze.
-     * `seconds` drives the ring and the lights.
+     * `seconds` drives the ring and the lights; `murk` (0..1) is extra haze from the weather.
      */
-    update(pose: NearshorePose, camera: THREE.Camera, hazeColor: THREE.Color, seconds: number) {
+    update(pose: NearshorePose, camera: THREE.Camera, hazeColor: THREE.Color, seconds: number, murk = 0) {
       world.set(pose.x, pose.y, pose.z);
       holder.rotation.set(0, pose.yaw, pose.roll);
       toShip.copy(world).sub(camera.position);
@@ -185,7 +185,7 @@ export function createNearshoreShip(scene: THREE.Scene, palette: Palette) {
         holder.scale.setScalar(1);
       }
       haze.color.value.copy(hazeColor);
-      haze.amount.value = THREE.MathUtils.smoothstep(distance, 300, 3200) * 0.7;
+      haze.amount.value = Math.max(THREE.MathUtils.smoothstep(distance, 300, 3200) * 0.7, murk);
       ring.rotation.z = seconds * 0.05;
       const blink = (period: number, offset: number) => ((seconds + offset) % period) < 0.12;
       strobes.forEach((s, i) => (s.visible = blink(1.6, i * 0.25)));
