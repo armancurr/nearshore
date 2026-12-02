@@ -5,6 +5,7 @@ import type { VegetationCategory, VegetationSetDef } from '@nearshore/content';
 import { scatterLayer, type Terrain } from '@nearshore/sim';
 import type { Palette, VegetationLook } from '../theme/palette.ts';
 import { rampColors, RECOLOR_GLSL, textureStats } from './recolor.ts';
+import { tameGltfMaterials } from './gltf-materials.ts';
 
 /**
  * Instanced vegetation (§6.4): Stylized Nature MegaKit plants, photoscanned
@@ -60,6 +61,7 @@ export type NatureModels = Map<string, ModelPart[]>;
 export async function loadNatureModels(url: string): Promise<NatureModels> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(url);
+  tameGltfMaterials(gltf.scene);
   gltf.scene.updateMatrixWorld(true);
 
   const models: NatureModels = new Map();

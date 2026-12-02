@@ -229,6 +229,8 @@ export function createVehicles(marinas: readonly Marina[], models: MarinaModels,
   return {
     group,
     list,
+    /** The rider figures (parked off-scene until someone drives), for shader warm-up. */
+    riders: Object.values(riders),
     /** One fixed step: the driven vehicle takes the input, the rest coast to a stop where they are. */
     step(world: CollisionWorld, driving: Vehicle | null, input: { throttle: number; steer: number }, dt: number, speedScale = 1) {
       const idle = { throttle: 0, steer: 0 };

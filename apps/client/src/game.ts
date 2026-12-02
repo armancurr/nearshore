@@ -44,6 +44,7 @@ import { buildVegetation, loadNatureModels, PLANTS_URL, ROCKS_URL, TREES_URL } f
 import { createWater } from './world/water.ts';
 import { createPiers, loadMarinaModels } from './world/marina.ts';
 import { createVehicles, VEHICLE_KINDS, type Vehicle } from './world/vehicles.ts';
+import { warmUp } from './warmup.ts';
 import type { Interactable } from './player/interact.ts';
 import { loadItemModels, renderItemIcons } from './world/props.ts';
 import { createWorldItemsView } from './world/world-items.ts';
@@ -278,6 +279,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         terrain: mainIsland,
         player,
         scene,
+        renderer,
+        /** The view camera (nearshore.camera() is the dev camera helper). */
+        view: camera,
         teleport: (x: number, z: number, yaw = player.yaw, pitch = 0) => {
           player.teleport({ x, y: Math.max(archipelago.heightAt(x, z), 0), z });
           player.yaw = yaw;
@@ -526,6 +530,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     }
   };
 
+  await warmUp(renderer, scene, camera, vehicles.riders);
+  last = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min((now - last) / 1000, MAX_FRAME);
