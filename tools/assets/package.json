@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "nature": "node build-nature.ts"
+    "nature": "node build-nature.ts",
+    "terrain": "node build-terrain.ts"
   },
   "devDependencies": {
     "@gltf-transform/cli": "^4.5.1",
