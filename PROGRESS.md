@@ -21,7 +21,7 @@ Phases from [docs/game-plan.md §10](docs/game-plan.md#10-build-plan-fast-phased
 ## Phase 1 — Walk the Island ✅
 
 - [x] Input layer (pointer lock, keyboard, gamepad, action mapping) — `apps/client/src/input/`
-- [x] First-person controller with Rapier (walk, sprint, jump, look, swim) — movement rules in `sim/movement.ts`
+- [x] First-person controller (walk, sprint, jump, look, swim; Rapier at first, the shared sim controller since Phase 4) — movement rules in `sim/movement.ts`
 - [x] Heightmap terrain (seeded, deterministic `sim/terrain.ts`), water, fog, tree/rock colliders
 - [x] Realistic terrain pass (art direction changed from low-poly): hydraulic erosion (`sim/erosion.ts`), 1 m heightmap, chunked smooth-shaded mesh with a height-blended splat shader over CC0 photo textures (sand, grass, forest floor, triplanar rock, trail) — `client/world/terrain.ts`, textures built by `tools/assets/build-terrain.ts`
 - [x] Trails: rough dirt roads from beach trailheads to the summit and other peaks, planned with heading-aware A* (switchbacks, grade limits), cut in as a level tread with graded banks — `sim/trails.ts`; vegetation keeps clear via `trailClearance`; players spawn at a trailhead
@@ -36,11 +36,68 @@ Phases from [docs/game-plan.md §10](docs/game-plan.md#10-build-plan-fast-phased
 ## Phase 2 — Scavenge
 
 - [x] Interact (E), pickups, slot-based inventory, HUD: 6-slot hotbar (big items take 2), pick up with E, drop with G, 1–6 / wheel / D-pad to select; rules in `sim/inventory.ts` + `sim/pickups.ts` (aim targeting, drop position, deterministic loose items along trails); items are content definitions with Poly Haven prop scans (`props.glb`, `tools/assets/build-props.ts`) or procedural props, gradient-mapped per item; held item drawn in its own pass (`client/player/viewmodel.ts`); hotbar icons rendered from the models
-- [ ] Crates and wrecks with random loot tables (content definitions) — deferred: moved on to Phase 3 first (2026-12-02); loose trail items stand in for now
-- [ ] Readable guide notes — deferred with the crates; inspect shows what each repair needs meanwhile
+- [ ] Crates and wrecks with random loot tables (content definitions) — moved to Phase 8; loose trail items stand in for now
+- [ ] Readable guide notes — moved to Phase 8; inspect shows what each repair needs meanwhile
 
 ## Phase 3 — First Escape: Summit Space Station ✅
 
 - [x] The escape site, inspect UI, 3–5 random faults from a small pool: escapes are content definitions (`content/defs/escapes.ts`: site slot, fault pool with symptom, location and repair needs); `sim/escapes.ts` rolls this match's faults from the seed; a level pad is cut into the summit (`terrain.sites.summit`); grey-box station (`client/world/station.ts`: launch platform, rocket, lattice service tower, control hut with a lit console, Poly Haven barrels/crates/generator) with colliders; E at the console inspects; the fault panel (Tab) lists each fault's symptom, location, parts/tool (green when carried) and time; objective line top left; items and the console share one interaction system (`client/player/interact.ts`)
 - [x] Repair actions (part + tool + time): each fault names a repair spot on the site (`spot` in content); the station builder places them (power rack, console, cable tray, lift gate, umbilical winch, fuel port, pressure valve, engine bay) with status lamps (dark → pulsing when broken after inspection → teal when fixed); hold E with the parts and tool carried, progress is kept if you stop, parts are used up and tools kept — rules in `sim/escapes.ts` (`repairStep`, `missingForRepair`) + `sim/inventory.ts` (`removeItems`). Quick vs proper fix dropped for now (2026-12-02: "a fix is a fix"); idea kept in LATER.md
 - [x] Launch sequence, win screen, lose at 30:00: with every fault fixed the lift gate boards the rocket (`launch` in the escape definition: spot, prompt, 10 s countdown); the camera moves to the pad, the engine lights at T−3, smoke rolls off the pad, the rocket climbs (`client/escape/launch-view.ts`); escape when the countdown ends before 30:00, lose at 30:00 even mid-countdown (`sim` `matchOutcome`); result screen with time, faults repaired, island seed, "New island" / "Same island again"
+
+## Phase 4 — Multiplayer foundation ✅ (rest parked → Phase 12)
+
+Re-plan 2026-12-02: build the world solo first (map, escapes, the Nearshore, world, weather, wildlife, vehicles), multiplayer after. See [game-plan §10](docs/game-plan.md#10-build-plan-fast-phased).
+
+- [x] Netcode foundation: game rules the server needs moved into `packages/sim` — kinematic character controller (`sim/character.ts`: capsule on the heightmap, trunks and station boxes via a grid-bucketed `sim/collision.ts`, step-up, slope limit, swim), the match world (`sim/match-world.ts`: vegetation solids, trailhead clearings, per-seat spawns) and the station layout (`sim/summit-station.ts`: colliders and repair spots, drawn by the client around it). Rapier removed from the client. `MatchRoom` (`sim/room.ts`) runs seats, input queues with a per-tick budget (no speed-hacking by flooding inputs), 60 Hz steps on a 20 Hz tick and snapshots. `MatchDO` hosts it over hibernatable WebSockets: handshake with protocol + content hash, seed and match start stored, players checkpointed every 2 s and on join, watchdog alarm, cleanup after the match. Client (`net/`): clock sync from pings, prediction + reconciliation (smoothed corrections), remote players interpolated 100 ms back, grey-box avatars, auto-reconnect with backoff + jitter, seat reclaimed by tab id. Messages are JSON behind `encode/parse` in `shared/messages.ts` (validated, size-capped); `PROTOCOL_VERSION` 2. Dev join: `?match=<name>&name=<you>` against `pnpm dev`. Play-tested: 2 clients see each other move (0 mm drift once settled), reload reclaims the seat and spot, and a hard server kill mid-match resumes the same match (seed, clock, positions) with clients reconnecting on their own. Items and the escape are still local per player
+
+## Phase 5 — The Archipelago
+
+- [ ] Island generator: template + noise per island, 8 islands around a shared sea, escape slots and placement anchors
+- [ ] Per-island vegetation sets (shared rendering treatment)
+- [ ] Streaming/LOD for the whole archipelago; map view
+- [ ] Swimming between islands (boats come in Phase 11)
+
+## Phase 6 — Escape Routes
+
+- [ ] Radio Mast
+- [ ] Cliffside Silo
+- [ ] Sunken Pod
+- [ ] Canopy Balloon
+- [ ] Random subset of escapes per match across the islands; fault pools growing toward ~20
+
+## Phase 7 — The Nearshore
+
+- [ ] The rescue ship in the sky on its orbit
+- [ ] Every escape ends by flying up to it and docking
+
+## Phase 8 — The World
+
+- [ ] Structures (outposts, ranger huts, docks, bunkers), caves, lagoons
+- [ ] Crates and wrecks with random loot tables (moved from Phase 2)
+- [ ] Readable guide notes and part hints (moved from Phase 2)
+
+## Phase 9 — Weather & Collapse
+
+- [ ] Weather system (rain, wind, fog, storms)
+- [ ] Collapse events ramping up (earthquakes, fires, islands breaking apart)
+
+## Phase 10 — Wildlife
+
+- [ ] Species registry + behavior building blocks
+- [ ] Hyenas, komodos, vultures
+- [ ] Weapons with rule-based placement
+
+## Phase 11 — Vehicles
+
+- [ ] Boats, fuel, sea hazards
+- [ ] Rideable horses
+
+## Phase 12 — Multiplayer (parked from Phase 4)
+
+- [ ] Edge Worker auth (Supabase JWT via JWKS), match tickets, Matchmaker DO
+- [ ] Server-side items, inventories, escapes, wildlife, weather, vehicles; first escape ends the match for all
+- [ ] Binary, delta-compressed snapshots; interest management; lag compensation
+- [ ] Knockout, looting, sabotage
+- [ ] Results pipeline: Queue → consumer → Supabase
+- [ ] Bot clients + load test + chaos test (forced DO restart mid-match)

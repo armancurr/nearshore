@@ -183,6 +183,11 @@ export interface Palette {
     /** Gradient maps for site dressing scans (barrels, crates, generator), by model name. */
     decor: Record<string, Ramp>;
   };
+  /** Other players (grey-box capsules until the character art pass): a body color per seat, the visor. */
+  avatars: {
+    bodies: string[];
+    visor: string;
+  };
   /** Ending-world accents: ash, embers, cracked-ground glow. */
   ash: string;
   ember: string;
@@ -358,6 +363,19 @@ export const palette: Palette = {
       wooden_crate_02: { dark: land.shadow, mid: land.clay, light: mix(land.clay, land.mist, 0.6) },
       old_military_crate: { dark: land.shadow, mid: mix(land.slate, land.clay, 0.5), light: land.mist },
     },
+  },
+  avatars: {
+    bodies: [
+      sky.glow,
+      flora.wine,
+      land.mist,
+      sky.dusk,
+      land.clay,
+      mix(flora.wine, flora.bone, 0.5),
+      mix(sky.glow, flora.bone, 0.5),
+      flora.plum,
+    ],
+    visor: flora.char,
   },
   ash: '#8d8680',
   ember: '#ff6a2b',

@@ -1,10 +1,22 @@
 import * as THREE from 'three';
 import { content } from '@nearshore/content';
 import { MATCH_DURATION_MS } from '@nearshore/shared';
-import { findSpawnPoint, formatClock, generateIsland, PLAYER_MOVEMENT, remainingFaults, skyStateAt, type MatchOutcome } from '@nearshore/sim';
+import {
+  createMatchWorld,
+  formatClock,
+  generateIsland,
+  CHARACTER_STEP,
+  PLAYER_MOVEMENT,
+  remainingFaults,
+  skyStateAt,
+  spawnFor,
+  type MatchOutcome,
+} from '@nearshore/sim';
 import { InputManager } from './input/input.ts';
-import { createPhysics } from './physics/physics.ts';
 import { PlayerController } from './player/controller.ts';
+import { INTERPOLATION_DELAY_MS, joinMatch, type NetGame } from './net/net-game.ts';
+import { matchSocketUrl } from './net/session.ts';
+import { createAvatars } from './world/avatars.ts';
 import type { Hud } from './hud/hud.ts';
 import { palette } from './theme/palette.ts';
 import { createSky } from './world/sky.ts';
@@ -21,8 +33,8 @@ import { buildSummitStation } from './world/station.ts';
 import { createEscape } from './escape/escape.ts';
 import { createLaunchView } from './escape/launch-view.ts';
 
-/** Fixed physics step (the render loop interpolates between steps). */
-const STEP = 1 / 60;
+/** Fixed movement step (the render loop interpolates between steps); one input each. */
+const STEP = CHARACTER_STEP;
 const MAX_FRAME = 0.1;
 /** How long to watch the rocket climb before the win screen, seconds. */
 const LIFTOFF_WATCH = 7;
@@ -33,36 +45,58 @@ export interface GameOptions {
   seed: number;
   /** Match minute to start at (debug: jump straight to dusk or night). */
   startMinute: number;
+  /** Join this named match on the server instead of playing solo (dev, until matchmaking). */
+  match: string | null;
+  /** Display name online. */
+  name: string;
+  serverUrl: string;
 }
 
-/** Reads `?seed=` and `?t=` (start minute) from the URL. */
-export function optionsFromUrl(search = window.location.search): GameOptions {
+/** Reads `?seed=`, `?t=` (start minute), `?match=` and `?name=` from the URL. */
+export function optionsFromUrl(serverUrl: string, search = window.location.search): GameOptions {
   const params = new URLSearchParams(search);
   const seed = Number.parseInt(params.get('seed') ?? '', 10);
   const minute = Number.parseFloat(params.get('t') ?? '');
+  const match = params.get('match');
   return {
     seed: Number.isFinite(seed) ? seed >>> 0 : 1,
     startMinute: Number.isFinite(minute) ? Math.min(30, Math.max(0, minute)) : 0,
+    match: match && /^[\w-]{1,64}$/.test(match) ? match : null,
+    name: params.get('name')?.slice(0, 24) || 'Stranger',
+    serverUrl,
   };
 }
 
 /** URL for another match: a new island, or the same seed again. */
 function matchUrl(seed: number): string {
   const url = new URL(window.location.href);
+  url.searchParams.delete('match');
   url.searchParams.set('seed', String(seed));
   url.searchParams.delete('t');
   return url.toString();
 }
 
 /**
- * Solo match (Phase 3): one island, a first-person controller, the 30-minute
- * clock driving day and night, scavenging, and the Summit Space Station to
- * repair and launch. Escape before 30:00 to win.
+ * A match: one island, a first-person controller, the 30-minute clock driving
+ * day and night, scavenging, and the Summit Space Station to repair and
+ * launch. Escape before 30:00 to win. Solo by default; with `?match=` the
+ * server owns movement and the clock (Phase 4), while items and the escape
+ * are still local to each player for now.
  */
 export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: GameOptions) {
+  let net: NetGame | null = null;
+  if (options.match) {
+    hud.setLoading(`Joining match “${options.match}”…`);
+    net = await joinMatch(matchSocketUrl(options.serverUrl, options.match), options.name, (text, warn) => hud.setNet(text, warn));
+  }
+  const seed = net ? net.first.seed : options.seed;
+
   hud.setLoading('Generating island…');
-  const terrain = generateIsland(options.seed);
-  const spawn = findSpawnPoint(terrain, options.seed);
+  const terrain = generateIsland(seed);
+  const set = content.vegetationSets.find((s) => s.id === 'jungle');
+  if (!set) throw new Error('vegetation set "jungle" missing from content');
+  const world = createMatchWorld(terrain, set.layers);
+  const spawn = spawnFor(world.spawns, seed, net?.seat ?? 0);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -88,22 +122,17 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   ]);
   scene.add(createTerrainMesh(terrain, terrainTextures, palette));
 
-  const set = content.vegetationSets.find((s) => s.id === 'jungle');
-  if (!set) throw new Error('vegetation set "jungle" missing from content');
   const models = new Map([...natureModels, ...rockModels, ...createGrassModels(palette)]);
   const summit = terrain.sites.summit;
-  const vegetation = buildVegetation(terrain, set, models, palette, {
-    clearings: [
-      { x: spawn.x, z: spawn.z, radius: 3 },
-      { x: summit.x, z: summit.z, radius: summit.radius + 3 },
-    ],
-  });
+  const vegetation = buildVegetation(terrain, set, models, palette, { clearings: world.clearings });
   scene.add(vegetation.group);
+  const avatars = createAvatars(palette);
+  scene.add(avatars.group);
 
   const icons = renderItemIcons(itemModels, content.items, palette);
   const worldItems = createWorldItemsView(terrain, itemModels);
   scene.add(worldItems.group);
-  const station = buildSummitStation(terrain, palette, itemModels);
+  const station = buildSummitStation(world.station, palette, itemModels);
   scene.add(station.group);
   const escapeDef = content.escapes.find((e) => e.id === 'summit_space_station');
   if (!escapeDef) throw new Error('escape "summit_space_station" missing from content');
@@ -123,16 +152,19 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     hud,
     icons,
     inventory: { get: () => scavenging.inventory, set: (inv) => scavenging.setInventory(inv) },
-    matchSeed: options.seed,
+    matchSeed: seed,
     padRadius: summit.radius,
   });
   const launchView = createLaunchView(scene, station, terrain, palette);
   const interaction = createInteraction(hud);
 
-  hud.setLoading('Starting physics…');
-  const physics = await createPhysics(terrain, [...vegetation.solids, ...station.solids], station.boxes);
-  // Spawn on a beach trailhead, facing up the trail.
-  const player = new PlayerController(physics, spawn, spawn.yaw);
+  // Spawn on a beach trailhead, facing up the trail (online: wherever the server has us).
+  const player = new PlayerController(world.collision, spawn, spawn.yaw);
+  const resume = net?.spawnState();
+  if (resume) {
+    player.reconcile(resume.state, []);
+    player.yaw = resume.yaw;
+  }
 
   const input = new InputManager(canvas);
   /** Set once the match is decided; the loop keeps rendering the world behind the result screen. */
@@ -156,7 +188,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   window.addEventListener('resize', resize);
   resize();
 
-  let elapsedMs = options.startMinute * 60_000;
+  /** Match clock: local solo; online it's the server's (§7.4 clock sync). */
+  const serverElapsed = () => (net ? Math.min(Math.max(net.session.serverNow() - net.first.startedAt, 0), MATCH_DURATION_MS) : 0);
+  let elapsedMs = net ? serverElapsed() : options.startMinute * 60_000;
 
   if (import.meta.env.DEV) {
     // Dev console helpers: nearshore.teleport(x, z), nearshore.setMinute(12), …
@@ -170,9 +204,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           player.yaw = yaw;
           player.pitch = pitch;
         },
+        /** Solo only: online the clock is the server's. */
         setMinute: (minute: number) => {
-          elapsedMs = minute * 60_000;
+          if (!net) elapsedMs = minute * 60_000;
         },
+        net,
         /** Put an item in the inventory, e.g. nearshore.give('fuel_can'). */
         give: (item: string) => scavenging.give(item),
         items: () => [...scavenging.worldItems()],
@@ -210,9 +246,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     input.release();
     const faults = escape.state.faults.length;
     const fixed = faults - remainingFaults(escape.state);
-    const seedStat = { label: 'Island', value: `seed ${options.seed}` };
+    const seedStat = { label: 'Island', value: `seed ${seed}` };
     const again = () => window.location.assign(matchUrl(Math.floor(Math.random() * 2 ** 31)));
-    const retry = () => window.location.assign(matchUrl(options.seed));
+    const retry = () => window.location.assign(net ? window.location.href : matchUrl(seed));
     if (outcome.kind === 'escaped') {
       hud.showResult({
         outcome: 'escaped',
@@ -253,8 +289,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     input.poll();
     if (input.pressed('pause')) input.release();
     if (input.pressed('debugOverlay')) hud.toggleDebug();
-    if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
-    if (input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
+    if (net) timeScaleIndex = 0;
+    else if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
+    if (!net && input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
 
     // Aboard the rocket: the player stops, the camera goes to the pad.
     const toLiftoffMs = escape.launchRemaining(elapsedMs);
@@ -268,22 +305,27 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const look = input.consumeLook(dt);
     if (!aboard) {
       player.addLook(look.yaw, look.pitch);
+      // Online: correct the prediction from the newest server state first.
+      net?.reconcile(player);
       accumulator += dt;
       while (accumulator >= STEP) {
-        player.fixedStep(STEP, {
+        const used = player.fixedStep({
           move: input.active && !ended ? input.move() : zero,
           sprint: input.held('sprint'),
           jump: input.consume('jump'),
         });
+        net?.recordInput(used, player.pitch);
         accumulator -= STEP;
       }
-      player.renderPosition(accumulator / STEP, feet);
+      player.renderPosition(accumulator / STEP, dt, feet);
       camera.position.set(feet.x, feet.y + PLAYER_MOVEMENT.eyeHeight, feet.z);
       camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
     }
 
     // The match clock stops when it's decided.
-    if (!ended || ended.kind === 'lost') elapsedMs = Math.min(elapsedMs + dt * 1000 * timeScale, MATCH_DURATION_MS);
+    if (!ended || ended.kind === 'lost') {
+      elapsedMs = net ? serverElapsed() : Math.min(elapsedMs + dt * 1000 * timeScale, MATCH_DURATION_MS);
+    }
     const outcome = escape.outcome(elapsedMs);
     if (outcome.kind === 'escaped') {
       elapsedMs = outcome.atMs;
@@ -304,6 +346,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     water.update(camera, sky.lighting, now / 1000);
     vegetation.update(camera.position, now / 1000);
     worldItems.update(camera.position);
+    if (net) avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS));
 
     camera.updateMatrixWorld();
     camera.getWorldDirection(viewDir);
@@ -331,7 +374,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           `${fps.toFixed(0)} fps · ${info.calls} calls · ${(info.triangles / 1e6).toFixed(2)}M tris`,
           `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · ${player.mode}${player.grounded || player.mode === 'swim' ? '' : ' (air)'} · ${player.speed.toFixed(1)} m/s`,
           `hour ${skyState.hour.toFixed(2)} · daylight ${skyState.daylight.toFixed(2)} · collapse ${skyState.collapse.toFixed(2)}`,
-          `seed ${options.seed} · ${vegetation.instanceCount} plants · ${vegetation.solids.length} solids`,
+          `seed ${seed} · ${vegetation.instanceCount} plants · ${world.collision.shapeCount} solids`,
+          net
+            ? `online seat ${net.seat} · rtt ${net.session.rtt.toFixed(0)} ms · ${net.pendingInputs} unacked · ${avatars.count} others`
+            : 'solo',
           `inventory ${scavenging.inventory.entries.map((e) => e.item).join(', ') || 'empty'}`,
         ].join('\n'),
       );
@@ -340,6 +386,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
   return {
     dispose() {
+      net?.session.close();
       renderer.setAnimationLoop(null);
       window.removeEventListener('resize', resize);
       input.dispose();

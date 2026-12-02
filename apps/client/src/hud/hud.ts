@@ -66,6 +66,7 @@ export function createHud() {
   const promptKey = $('prompt-key');
   const promptText = $('prompt-text');
   const hudRoot = $('hud');
+  const net = $('net');
   const promptBar = $('prompt-bar');
   const countdown = $('countdown');
   const result = $('result');
@@ -104,6 +105,12 @@ export function createHud() {
     setCountdown(text: string | null) {
       countdown.hidden = text === null;
       if (text !== null && countdown.textContent !== text) countdown.textContent = text;
+    },
+    /** Connection status under the clock (null hides it). */
+    setNet(text: string | null, warn = false) {
+      net.hidden = text === null;
+      if (text !== null) net.textContent = text;
+      net.toggleAttribute('data-warn', warn);
     },
     /** Launch cinematic: only the clock and countdown stay on screen. */
     setCinematic(on: boolean) {

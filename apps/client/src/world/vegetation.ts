@@ -3,7 +3,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { VegetationCategory, VegetationSetDef } from '@nearshore/content';
 import { scatterLayer, type Terrain } from '@nearshore/sim';
-import type { StaticCylinder } from '../physics/physics.ts';
 import type { Palette, VegetationLook } from '../theme/palette.ts';
 import { rampColors, RECOLOR_GLSL, textureStats } from './recolor.ts';
 
@@ -119,7 +118,6 @@ export function buildVegetation(
 ) {
   const group = new THREE.Group();
   group.name = 'vegetation';
-  const solids: StaticCylinder[] = [];
   const time = { value: 0 };
   const materials = new Map<string, THREE.MeshStandardMaterial>();
   const clearings = options.clearings ?? [];
@@ -174,15 +172,6 @@ export function buildVegetation(
         m.toArray(matrices, i * 16);
         xs[i] = p.x;
         zs[i] = p.z;
-        if (layer.collider) {
-          solids.push({
-            x: p.x,
-            y: p.y,
-            z: p.z,
-            radius: layer.collider.radius * p.scale,
-            height: layer.collider.height * p.scale,
-          });
-        }
       });
 
       for (const part of parts) {
@@ -233,8 +222,6 @@ export function buildVegetation(
 
   return {
     group,
-    /** Trunks and boulders for the physics world. */
-    solids,
     instanceCount: buckets.reduce((n, b) => n + b.xs.length, 0),
     update(camera: THREE.Vector3, elapsedSeconds: number) {
       time.value = elapsedSeconds;

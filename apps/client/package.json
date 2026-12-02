@@ -10,7 +10,6 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@dimforge/rapier3d-compat": "0.21.0",
     "@nearshore/content": "workspace:*",
     "@nearshore/shared": "workspace:*",
     "@nearshore/sim": "workspace:*",

@@ -14,7 +14,7 @@ $('protocol-version').textContent = `v${PROTOCOL_VERSION}`;
 $('content-hash').textContent = contentHash;
 
 const hud = createHud();
-startGame(document.querySelector<HTMLCanvasElement>('#scene')!, hud, optionsFromUrl()).catch(
+startGame(document.querySelector<HTMLCanvasElement>('#scene')!, hud, optionsFromUrl(SERVER_URL)).catch(
   (err: unknown) => {
     console.error(err);
     hud.setError(`Failed to start: ${err instanceof Error ? err.message : String(err)}`);

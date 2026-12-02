@@ -147,7 +147,7 @@ Weapons serve two purposes, and their placement reflects that:
 ### 6.1 Client
 
 - **Rendering:** Three.js + Vite + TypeScript
-- **Physics (client):** Rapier (`@dimforge/rapier3d-compat`), used for the kinematic character controller, prediction and local effects
+- **Physics (client):** the kinematic character controller lives in `packages/sim` (heightmap + static cylinders/boxes, §7.4), so client prediction runs exactly the server's code. Rapier was used until Phase 4 and can come back for purely local effects (debris, ragdolls) if needed
 - **Input / player controls:** a small custom input layer built on the **Pointer Lock API, keyboard events and the Gamepad API**, with an action-mapping table (`move`, `look`, `jump`, `sprint`, `interact`, `attack`, `mount`, …) so keys are rebindable and gamepad support comes for free.
 - **HUD and menus:** HTML/CSS overlay (optionally a light UI library such as Preact) on top of the Three.js canvas.
 
@@ -327,7 +327,7 @@ nearshore/
 
 **Rules for speed**
 - Every phase ends with something **playable**.
-- Grey boxes and placeholder art until Phase 8, **but** placeholder art should already come from the chosen free packs wherever possible, so swapping in final art is cheap.
+- Grey boxes and placeholder art until the Polish phase (Phase 14), **but** placeholder art should already come from the chosen free packs wherever possible, so swapping in final art is cheap.
 - One feature per Claude Code session; play-test after each.
 - New ideas go into `LATER.md`, not into the current phase.
 - Commit to git after every working feature.
@@ -357,39 +357,65 @@ nearshore/
 - Escape built as a **content definition** from day one
 - **Done when:** a complete solo match, start to win or lose, **and it's fun**
 
-### Phase 4 — Multiplayer (3–4 weeks)
-- Move game rules into `packages/sim`; Match Durable Object runs it authoritatively
-- Edge Worker, Supabase auth (guest + account), match tickets, Matchmaker DO
-- 2 players, then 8: synced movement, items, escape states, match clock; prediction + interpolation
-- Checkpointing + reconnect from day one (not bolted on later)
-- Random spawns; first escape ends the match for all
-- Knockout, looting, sabotage
+### Phase 4 — Multiplayer foundation ✅ (rest parked until Phase 12)
+- Move game rules into `packages/sim`; Match DO runs them authoritatively
+- Synced movement and match clock; prediction + interpolation
+- Checkpointing + reconnect from day one
+- **Done:** two players move on one island, server-authoritative, and a forced server restart mid-match doesn't lose the match. The rest of multiplayer is parked (Phase 12) so the world gets built first.
+
+> **Re-plan (2026-12-02): world first, multiplayer later.** The game is built and play-tested **solo** until the world is rich: the map, the escapes, the Nearshore, the world itself, then weather, wildlife and vehicles. Solo is the default; `?match=` stays as a dev toy. Every new rule still goes into `packages/sim` as pure, deterministic code (seeded, no DOM), so the server can run it when multiplayer resumes.
+
+### Phase 5 — The Archipelago
+- Island generator: the one template plus noise per island; 8 islands around a shared sea, with escape slots and **placement anchors**
+- Per-island vegetation sets with the shared rendering treatment (§3.1)
+- Streaming/LOD so the whole archipelago runs in a browser; a map view
+- Getting between islands by swimming until boats arrive (Phase 11)
+- **Done when:** you can explore all 8 islands, each recognisably different
+
+### Phase 6 — Escape Routes
+- More escapes as content definitions in their site slots: Radio Mast → Cliffside Silo → Sunken Pod → Canopy Balloon → others; reinvent them more creatively as the design matures (§4)
+- Each match spawns a random subset across the islands; grow each fault pool toward ~20
+- **Done when:** a solo match offers several different escapes, each with its own repair and launch
+
+### Phase 7 — The Nearshore
+- The rescue ship (§2) as a real thing: visible in the sky, crossing on its orbit
+- Every escape ends by reaching and docking with it (the final step after the launch)
+- **Done when:** escaping means visibly flying up to the Nearshore and docking
+
+### Phase 8 — The World
+- Structures to explore (research outposts, ranger huts, docks, bunkers), caves and lagoons
+- Crates and wrecks with random loot tables (content definitions); readable guide notes and hints toward parts (§5.1)
+- **Done when:** scavenging is about places worth exploring, not items lying on trails
+
+### Phase 9 — Weather & Collapse
+- Weather system: rain, wind, fog, storms, affecting visibility, sound and the sea
+- The collapse phase ramps up: earthquakes, fires, islands breaking apart, deadlier sea routes (§3.2)
+- **Done when:** the last ten minutes feel like the world is ending
+
+### Phase 10 — Wildlife
+- Species registry + behavior building blocks (§5.2)
+- Hyena packs (roam, hunt, flee), komodos in structures, vultures (flight, circling, hunting weak players)
+- Weapons with **rule-based strategic placement** (§5.7)
+- **Done when:** the island feels hostile with no other players
+
+### Phase 11 — Vehicles
+- Boats, fuel, sea hazards
+- **Rideable horses** (mount/dismount, rider controls, buck-off on knockout)
+- **Done when:** parts spread across islands force risky trips by boat
+
+### Phase 12 — Multiplayer
+- Edge Worker auth (Supabase guest + account), match tickets, Matchmaker DO
+- 2 players, then 8: synced items, escape states, wildlife, weather and vehicles; first escape ends the match for all
+- Binary delta-compressed snapshots, interest management, lag compensation
+- Random spawns; knockout, looting, sabotage
 - Results pipeline: Queue → consumer → Supabase
 - Bot clients + load test + chaos test (forced DO restart mid-match)
 - **Done when:** 8 players race for one escape online, and a forced server restart mid-match doesn't lose the match
 
-### Phase 5 — The World Bites (2–3 weeks)
-- Species registry + behavior building blocks (§5.2)
-- Hyena packs (roam, hunt, flee), komodos in structures
-- **Vultures** (flight, circling, hunting weak players)
-- **Rideable horses** (mount/dismount, rider controls, buck-off on knockout)
-- Weapons with **rule-based strategic placement** (§5.7)
-- Random world events plus a collapse phase that ramps up
-- **Done when:** the island feels hostile even with no other players
+### Phase 13 — More Content (ongoing)
+- New escapes, wildlife, weapons and vehicles as content definitions
 
-### Phase 6 — Eight Islands (2 weeks)
-- Island generator: template plus noise, scatter, escape slots and **placement anchors**
-- Per-island vegetation sets with shared rendering treatment (§3.1)
-- Boats, fuel, sea hazards
-- Interest management tuned for 8 islands
-- **Done when:** parts spread across islands force risky trips
-
-### Phase 7 — More Escapes, Animals & Weapons (ongoing)
-- Add escapes in order: Radio Mast → Cliffside Silo → Sunken Pod → Canopy Balloon → others; reinvent them more creatively as the design matures
-- Grow each fault pool toward ~20
-- New wildlife and weapons as content definitions
-
-### Phase 8 — Polish
+### Phase 14 — Polish
 - Final art pass (consistency check across all packs), final color palette, sound, VFX, menus, lobby
 - Match log and timeline screen
 - Performance pass

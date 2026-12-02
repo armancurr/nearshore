@@ -1,0 +1,87 @@
+import { createCollisionWorld, type CollisionWorld, type StaticCylinder } from './collision.ts';
+import { createRng } from './rng.ts';
+import { deriveSeed } from './noise.ts';
+import { scatterLayer, type ScatterLayer } from './scatter.ts';
+import { summitStationLayout, type StationLayout } from './summit-station.ts';
+import type { SpawnPoint, Terrain } from './terrain.ts';
+
+/**
+ * Everything solid in a match, built the same way on the server and the
+ * client from the seed and content: trunks and boulders from the vegetation
+ * scatter, the escape site, and the spawn trailheads kept clear.
+ */
+
+/** A vegetation layer, with the solid core players bump into (scaled per instance). */
+export interface SolidLayer extends ScatterLayer {
+  readonly collider?: { readonly radius: number; readonly height: number } | undefined;
+}
+
+export interface Clearing {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+}
+
+export interface MatchWorld {
+  readonly terrain: Terrain;
+  readonly station: StationLayout;
+  /** Where vegetation doesn't grow: trailheads and the summit pad. */
+  readonly clearings: readonly Clearing[];
+  readonly spawns: readonly SpawnPoint[];
+  readonly collision: CollisionWorld;
+}
+
+/** Beach trailheads, each facing up its trail: where players land. */
+export function spawnPoints(terrain: Terrain): SpawnPoint[] {
+  const starts = terrain.trails.trails.filter((t) => t.kind !== 'peak' && t.points.length > 1);
+  if (starts.length === 0) return [{ x: 0, y: terrain.heightAt(0, 0), z: 0, yaw: 0 }];
+  return starts.map((trail) => {
+    const start = trail.points[0]!;
+    const ahead = trail.points[Math.min(10, trail.points.length - 1)]!;
+    return {
+      x: start.x,
+      y: terrain.heightAt(start.x, start.z),
+      z: start.z,
+      // Camera yaw: 0 looks down -z, positive turns toward -x.
+      yaw: Math.atan2(-(ahead.x - start.x), -(ahead.z - start.z)),
+    };
+  });
+}
+
+/**
+ * Spawn for a seat (§Phase 4 "random spawns"): a trailhead picked from the
+ * match seed, nudged sideways so players sharing a trailhead don't overlap.
+ */
+export function spawnFor(spawns: readonly SpawnPoint[], matchSeed: number, seat: number): SpawnPoint {
+  const rng = createRng(deriveSeed(matchSeed, 7000 + seat));
+  const base = rng.pick(spawns);
+  const side = (rng.next() - 0.5) * 6;
+  return { ...base, x: base.x + Math.cos(base.yaw) * side, z: base.z - Math.sin(base.yaw) * side };
+}
+
+export function vegetationSolids(terrain: Terrain, layers: readonly SolidLayer[], clearings: readonly Clearing[]): StaticCylinder[] {
+  const solids: StaticCylinder[] = [];
+  layers.forEach((layer, index) => {
+    const collider = layer.collider;
+    if (!collider) return;
+    for (const p of scatterLayer(terrain, layer, index)) {
+      if (clearings.some((c) => (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.radius ** 2)) continue;
+      solids.push({ x: p.x, y: p.y, z: p.z, radius: collider.radius * p.scale, height: collider.height * p.scale });
+    }
+  });
+  return solids;
+}
+
+export function createMatchWorld(terrain: Terrain, layers: readonly SolidLayer[]): MatchWorld {
+  const station = summitStationLayout(terrain);
+  const spawns = spawnPoints(terrain);
+  const summit = terrain.sites.summit;
+  const clearings: Clearing[] = [
+    ...spawns.map((s) => ({ x: s.x, z: s.z, radius: 4 })),
+    { x: summit.x, z: summit.z, radius: summit.radius + 3 },
+  ];
+  const solids = vegetationSolids(terrain, layers, clearings);
+  const bound = terrain.params.size / 2 - 4.4;
+  const collision = createCollisionWorld(terrain, bound, [...solids, ...station.cylinders], station.boxes);
+  return { terrain, station, clearings, spawns, collision };
+}

@@ -4,7 +4,6 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 
 - Code-split the client bundle (three.js is ~600 kB) once there's a menu/lobby to load first.
 - ESLint + Prettier in CI.
-- Rapier compat build inlines its WASM (4.3 MB chunk, 1.7 MB gzip); switch to `@dimforge/rapier3d` + wasm plugin to stream the `.wasm`.
 - Tree LODs (gltf-transform `simplify` per model) and chunked instancing so off-screen trees are culled; today ~3–4M tris on screen in forests.
 - Rebinding UI + persisting bindings/look sensitivity to settings (the action table already supports it).
 - Water extras: reflections of the island (screen-space or a low-res planar pass without vegetation), caustics on the seabed, wet-sand darkening that follows the swash, wakes and splashes when swimming.
@@ -30,3 +29,6 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Quick vs proper fixes (dropped from Phase 3 for now): e.g. a content-defined bodge per fault with fewer parts/tools and a seeded chance to fail during the launch countdown, after which it needs a proper fix.
 - Launch polish: a lift ride up the tower instead of a cut to the pad camera, launch sound and rumble, the rocket and exhaust seen from across the island (§5.3 visible launches), soft particles so smoke doesn't clip into the pad.
 - Repair feel: per-fault animations (hands, sparks, the fuel hose), a sound per repair, sabotage hooks on partly done repairs (Phase 4).
+- Netcode polish: player–player collision (capsules pass through each other today); name tags over avatars; avatar walk/swim animation instead of a sliding capsule; lag compensation for hits (needs combat first).
+- Spawns: spread seats over different trailheads when there are enough, instead of independent picks (two seats can land within a meter of each other).
+- Dev tooling: a server-side dev teleport for play-testing online (client `nearshore.teleport` is corrected back by the server).

@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import { CHARACTER_STEP, createCharacter, stepCharacter, type CharacterInput, type CharacterState } from './character.ts';
+import { createCollisionWorld, pushOut, type StaticBox, type StaticCylinder } from './collision.ts';
+import { PLAYER_MOVEMENT } from './movement.ts';
+
+const flat = { heightAt: () => 10, slopeAt: () => 0 };
+const world = (cylinders: StaticCylinder[] = [], boxes: StaticBox[] = []) => createCollisionWorld(flat, 100, cylinders, boxes);
+const idle: CharacterInput = { mx: 0, my: 0, yaw: 0, sprint: false, jump: false };
+const forward: CharacterInput = { ...idle, my: 1 };
+
+function run(w: ReturnType<typeof world>, s: CharacterState, input: CharacterInput, steps: number): CharacterState {
+  for (let i = 0; i < steps; i++) s = stepCharacter(w, s, input, CHARACTER_STEP);
+  return s;
+}
+
+describe('stepCharacter', () => {
+  it('lands on the ground and walks forward (-z) at walk speed', () => {
+    const w = world();
+    let s = run(w, createCharacter(0, 10, 0), idle, 30);
+    expect(s.grounded).toBe(true);
+    expect(s.y).toBe(10);
+    s = run(w, s, forward, 60);
+    expect(s.z).toBeLessThan(-3.5);
+    expect(Math.hypot(s.vx, s.vz)).toBeCloseTo(PLAYER_MOVEMENT.walkSpeed, 5);
+  });
+
+  it('is deterministic', () => {
+    const w = world([{ x: 0, y: 10, z: -3, radius: 0.5, height: 4 }]);
+    const a = run(w, createCharacter(0.2, 10, 0), { ...forward, sprint: true, yaw: 0.3 }, 120);
+    const b = run(w, createCharacter(0.2, 10, 0), { ...forward, sprint: true, yaw: 0.3 }, 120);
+    expect(a).toEqual(b);
+  });
+
+  it('is stopped by a trunk', () => {
+    const w = world([{ x: 0, y: 10, z: -3, radius: 0.5, height: 4 }]);
+    const s = run(w, run(w, createCharacter(0, 10, 0), idle, 10), forward, 120);
+    expect(s.z).toBeGreaterThanOrEqual(-3 + 0.5 + PLAYER_MOVEMENT.radius - 1e-6);
+  });
+
+  it('walks onto a low platform but not through a wall (rotated boxes too)', () => {
+    const step: StaticBox = { x: 0, y: 10.15, z: -5, hx: 2, hy: 0.15, hz: 2, rotY: 0.4 };
+    const wall: StaticBox = { x: 0, y: 11.5, z: -5, hx: 2, hy: 1.5, hz: 0.1, rotY: 0.4 };
+    const onStep = run(world([], [step]), createCharacter(0, 10, 0), forward, 90);
+    expect(onStep.y).toBeCloseTo(10.3, 5);
+    const atWall = run(world([], [wall]), createCharacter(0, 10, 0), forward, 120);
+    expect(atWall.z).toBeGreaterThan(-5);
+    expect(atWall.y).toBe(10);
+  });
+
+  it('jumps and comes back down', () => {
+    const w = world();
+    let s = run(w, createCharacter(0, 10, 0), idle, 10);
+    s = stepCharacter(w, s, { ...idle, jump: true }, CHARACTER_STEP);
+    expect(s.grounded).toBe(false);
+    s = run(w, s, idle, 10);
+    expect(s.y).toBeGreaterThan(10.5);
+    s = run(w, s, idle, 60);
+    expect(s.grounded).toBe(true);
+    expect(s.y).toBe(10);
+  });
+
+  it('ignores junk input', () => {
+    const w = world();
+    const s = run(w, createCharacter(0, 10, 0), { mx: Number.NaN, my: 50, yaw: Infinity, sprint: false, jump: false }, 60);
+    expect(Math.hypot(s.vx, s.vz)).toBeLessThanOrEqual(PLAYER_MOVEMENT.walkSpeed + 1e-9);
+  });
+});
+
+describe('pushOut', () => {
+  it('moves a circle out of a rotated box along the nearest face', () => {
+    const w = createCollisionWorld(flat, 100, [], [{ x: 0, y: 0, z: 0, hx: 1, hy: 1, hz: 0.1, rotY: Math.PI / 2 }]);
+    let shape: Parameters<typeof pushOut>[0] | null = null;
+    w.near(0, 0, 1, (s) => (shape = s));
+    // Rotated 90°: the thin side now faces ±x.
+    const push = pushOut(shape!, 0.2, 0, 0.35);
+    expect(push!.x).toBeCloseTo(0.25, 6);
+    expect(push!.z).toBeCloseTo(0, 6);
+  });
+});
