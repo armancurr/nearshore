@@ -5,3 +5,5 @@ export * from './terrain.ts';
 export * from './scatter.ts';
 export * from './movement.ts';
 export * from './day-night.ts';
+export * from './erosion.ts';
+export * from './trails.ts';

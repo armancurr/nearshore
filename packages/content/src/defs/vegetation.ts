@@ -16,6 +16,7 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
       {
         id: 'broadleaf_trees',
         category: 'tree',
+        trailClearance: 3,
         models: range('CommonTree', 5),
         density: 2.2,
         height: [2.5, 55],
@@ -28,6 +29,7 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
       {
         id: 'twisted_trees',
         category: 'tree',
+        trailClearance: 3.5,
         models: range('TwistedTree', 5),
         density: 0.12,
         height: [3, 40],
@@ -40,6 +42,7 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
       {
         id: 'pines',
         category: 'tree',
+        trailClearance: 3,
         models: range('Pine', 5),
         density: 0.8,
         height: [38, 140],
@@ -52,6 +55,7 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
       {
         id: 'dead_trees',
         category: 'tree',
+        trailClearance: 3,
         models: range('DeadTree', 5),
         density: 0.04,
         height: [1.5, 140],
@@ -64,6 +68,7 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
       {
         id: 'boulders',
         category: 'rock',
+        trailClearance: 3.2,
         models: range('Rock_Medium', 3),
         density: 0.12,
         height: [-3, 140],
@@ -100,6 +105,7 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
       {
         id: 'undergrowth',
         category: 'ground',
+        trailClearance: 2,
         models: ['Plant_1', 'Plant_7', 'Plant_7_Big', 'Clover_1', 'Clover_2', 'Mushroom_Common', 'Mushroom_Laetiporus'],
         density: 5,
         height: [2, 60],
@@ -111,6 +117,7 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
       {
         id: 'grass',
         category: 'ground',
+        trailClearance: 1.5,
         models: ['Grass_Common_Short', 'Grass_Common_Tall', 'Grass_Wispy_Short', 'Grass_Wispy_Tall'],
         density: 14,
         height: [1.2, 70],
@@ -122,6 +129,7 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
       {
         id: 'flowers',
         category: 'ground',
+        trailClearance: 1.8,
         models: ['Flower_3_Group', 'Flower_3_Single', 'Flower_4_Group', 'Flower_4_Single'],
         density: 1.5,
         height: [2, 50],
@@ -133,6 +141,7 @@ export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
       {
         id: 'pebbles',
         category: 'ground',
+        trailClearance: 0,
         models: [...range('Pebble_Round', 5), ...range('Pebble_Square', 6)],
         density: 2.5,
         height: [-1.5, 3],

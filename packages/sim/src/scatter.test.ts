@@ -11,6 +11,7 @@ const trees: ScatterLayer = {
   habitat: 'forest',
   scale: [1, 2],
   sink: 0.2,
+  trailClearance: 0,
 };
 
 describe('scatterLayer', () => {
@@ -52,5 +53,13 @@ describe('scatterLayer', () => {
       ps.filter((p) => forest(p.x, p.z) > FOREST_THRESHOLD).length / ps.length;
     expect(inForest(placements)).toBeGreaterThan(0.85);
     expect(inForest(open)).toBeLessThan(0.15);
+  });
+
+  it('keeps clear of trails', () => {
+    const nearTrail = (ps: typeof placements, d: number) => ps.filter((p) => island.trailDistanceAt(p.x, p.z) < d).length;
+    expect(nearTrail(placements, 3)).toBeGreaterThan(0);
+    const cleared = scatterLayer(island, { ...trees, trailClearance: 3 }, 0);
+    expect(nearTrail(cleared, 3)).toBe(0);
+    expect(cleared.length).toBeGreaterThan(placements.length * 0.8);
   });
 });

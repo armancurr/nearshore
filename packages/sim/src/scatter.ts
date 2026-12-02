@@ -24,6 +24,8 @@ export interface ScatterLayer {
   readonly scale: readonly [number, number];
   /** How far to sink the model into the ground, so bases never float on slopes. */
   readonly sink: number;
+  /** Keep instances at least this far from a trail centerline, in meters. */
+  readonly trailClearance: number;
 }
 
 export interface Placement {
@@ -73,6 +75,7 @@ export function scatterLayer(terrain: Terrain, layer: ScatterLayer, layerIndex: 
       const h = terrain.heightAt(x, z);
       if (h < minH || h > maxH) continue;
       if (terrain.slopeAt(x, z) > layer.maxSlopeDeg) continue;
+      if (layer.trailClearance > 0 && terrain.trailDistanceAt(x, z) < layer.trailClearance) continue;
 
       if (layer.habitat !== 'any') {
         const f = forest(x, z);
