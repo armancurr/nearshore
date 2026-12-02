@@ -71,6 +71,9 @@ export function createWater(terrain: Terrain, palette: Palette) {
     uDeep: { value: new THREE.Color(w.deep) },
     uShallow: { value: new THREE.Color(w.shallow) },
     uScatter: { value: new THREE.Color(w.scatter) },
+    uReflectionTint: { value: new THREE.Color(w.reflectionTint) },
+    uReflectionTintStrength: { value: w.reflectionTintStrength },
+    uFogAmount: { value: w.fogAmount },
     uFoam: { value: new THREE.Color(w.foam) },
     uUnderwater: { value: new THREE.Color(w.underwater) },
     uClarity: { value: w.clarity },
@@ -315,6 +318,9 @@ const FRAGMENT = /* glsl */ `
   uniform vec3 uDeep;
   uniform vec3 uShallow;
   uniform vec3 uScatter;
+  uniform vec3 uReflectionTint;
+  uniform float uReflectionTintStrength;
+  uniform float uFogAmount;
   uniform vec3 uFoam;
   uniform vec3 uUnderwater;
   uniform float uClarity;
@@ -368,6 +374,10 @@ const FRAGMENT = /* glsl */ `
     vec3 R = reflect(-V, N);
     R.y = abs(R.y);
     vec3 reflection = skyColor(R);
+    // Keep the sky's brightness but pull its hue toward the sea's own color.
+    float skyLuma = dot(reflection, vec3(0.2126, 0.7152, 0.0722));
+    float tintLuma = max(dot(uReflectionTint, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+    reflection = mix(reflection, uReflectionTint * (skyLuma / tintLuma), uReflectionTintStrength);
 
     // Sun/moon glint: GGX with a tight lobe plus a broad sheen.
     vec3 H = normalize(L + V);
@@ -379,7 +389,8 @@ const FRAGMENT = /* glsl */ `
     vec3 glint = uLightColor * (ggx * 0.02 + pow(NdotH, 120.0) * 0.18) * sunUp * fresnel * 6.0;
 
     // Water body: light that went in and came back out, darker with depth.
-    vec3 irradiance = (uAmbient + uLightColor * max(L.y, 0.0)) / 3.14159;
+    // Lit by the light's brightness, not its hue, so the sea keeps its own color.
+    vec3 irradiance = vec3(dot(uAmbient + uLightColor * max(L.y, 0.0), vec3(0.2126, 0.7152, 0.0722))) / 3.14159;
     float deepness = 1.0 - exp(-column * 0.22);
     vec3 body = mix(uShallow, uDeep, deepness) * irradiance;
     // Light through the backs of crests, strongest when looking toward the sun.
@@ -409,6 +420,9 @@ const FRAGMENT = /* glsl */ `
     gl_FragColor = vec4(color, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
-    #include <fog_fragment>
+    // Lighter fog than the land, so the sea's color reaches the horizon.
+    #ifdef USE_FOG
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth) * uFogAmount);
+    #endif
   }
 `;
