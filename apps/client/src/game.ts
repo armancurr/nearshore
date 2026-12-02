@@ -3,11 +3,13 @@ import { content } from '@nearshore/content';
 import { MATCH_DURATION_MS } from '@nearshore/shared';
 import {
   createMatchWorld,
+  disembarkPoint,
   formatClock,
   generateArchipelago,
   CHARACTER_STEP,
   PLAYER_MOVEMENT,
   remainingFaults,
+  SEA_LEVEL,
   skyStateAt,
   spawnFor,
   type MatchOutcome,
@@ -25,6 +27,8 @@ import { createGrassField } from './world/grass-field.ts';
 import { createGroundAtlas } from './world/ground-atlas.ts';
 import { buildVegetation, loadNatureModels, PLANTS_URL, ROCKS_URL, TREES_URL } from './world/vegetation.ts';
 import { createWater } from './world/water.ts';
+import { createBoats, createPiers, loadMarinaModels } from './world/marina.ts';
+import type { Interactable } from './player/interact.ts';
 import { loadItemModels, renderItemIcons } from './world/props.ts';
 import { createWorldItemsView } from './world/world-items.ts';
 import { createViewmodel } from './player/viewmodel.ts';
@@ -42,6 +46,10 @@ const MAX_FRAME = 0.1;
 const LIFTOFF_WATCH = 7;
 /** Debug time scales, cycled with [ and ]. */
 const TIME_SCALES = [1, 5, 20, 60] as const;
+/** Chase camera while driving a boat: distance behind, height of the look point, pitch limits. */
+const CHASE = { distance: 10.5, lookHeight: 1.9, minPitch: -0.85, maxPitch: 0.2 } as const;
+/** Seconds without mouse/stick look before the chase camera swings back behind the boat. */
+const CHASE_RECENTER_DELAY = 1.2;
 
 export interface GameOptions {
   seed: number;
@@ -118,12 +126,13 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   scene.add(grass.group);
 
   hud.setLoading('Loading terrain and vegetation…');
-  const [terrainTextures, plantModels, rockModels, treeModels, itemModels] = await Promise.all([
+  const [terrainTextures, plantModels, rockModels, treeModels, itemModels, marinaModels] = await Promise.all([
     loadTerrainTextures(renderer),
     loadNatureModels(PLANTS_URL),
     loadNatureModels(ROCKS_URL),
     loadNatureModels(TREES_URL),
     loadItemModels(content.items, palette),
+    loadMarinaModels(),
   ]);
   for (const island of archipelago.islands) scene.add(createTerrainMesh(island.terrain, terrainTextures, palette));
 
@@ -137,6 +146,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     return v;
   });
   const plantCount = vegetation.reduce((n, v) => n + v.instanceCount, 0);
+  scene.add(createPiers(world.marinas, marinaModels));
+  const boats = createBoats(world.marinas, marinaModels, archipelago);
+  scene.add(boats.group);
   const avatars = createAvatars(palette);
   scene.add(avatars.group);
 
@@ -170,7 +182,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const launchView = createLaunchView(scene, station, archipelago, palette);
   const interaction = createInteraction(hud);
   const map = createMap(archipelago, palette);
-  map.setMarkers([{ x: summit.x, z: summit.z, label: escapeDef.name, kind: 'site' }]);
+  map.setMarkers([
+    { x: summit.x, z: summit.z, label: escapeDef.name, kind: 'site' },
+    ...world.marinas.map(({ layout }) => ({ x: layout.end.x, z: layout.end.z, label: 'Pier', kind: 'marina' as const })),
+  ]);
 
   // Spawn on a beach trailhead, facing up the trail (online: wherever the server has us).
   const player = new PlayerController(world.collision, spawn, spawn.yaw);
@@ -250,6 +265,22 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         camera: (from?: { x: number; y: number; z: number }, to?: { x: number; y: number; z: number }) => {
           devCamera = from && to ? { from: new THREE.Vector3(from.x, from.y, from.z), to: new THREE.Vector3(to.x, to.y, to.z) } : null;
         },
+        boats,
+        /** Stand on island `index`'s pier, next to its moored boat. */
+        toMarina: (index = 0) => {
+          const m = world.marinas.find((w) => w.island === index) ?? world.marinas[0];
+          if (!m) return;
+          const { end, dirX, dirZ } = m.layout;
+          player.teleport({ x: end.x - dirX * 4, y: end.y, z: end.z - dirZ * 4 });
+          // Face the moored boat.
+          const boat = boats.boats[world.marinas.indexOf(m)]!.state;
+          const dx = boat.x - (end.x - dirX * 4);
+          const dz = boat.z - (end.z - dirZ * 4);
+          player.yaw = Math.atan2(-dx, -dz);
+          player.pitch = Math.atan2(SEA_LEVEL + 1.2 - (end.y + PLAYER_MOVEMENT.eyeHeight), Math.hypot(dx, dz));
+        },
+        /** Board boat `index` from anywhere (dev). */
+        board: (index = 0) => board(index),
         /** Teleport to the summit station's pad. */
         toStation: () => {
           player.teleport({ x: summit.x, y: summit.y, z: summit.z });
@@ -268,6 +299,52 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   let sinceLiftoff = 0;
   /** Dev: a fixed camera (nearshore.camera(from, to)); null follows the player. */
   let devCamera: { from: THREE.Vector3; to: THREE.Vector3 } | null = null;
+
+  /** The boat being driven (index into `boats.boats`), or null on foot. */
+  let driving: number | null = null;
+  let lookIdle = 0;
+  const chaseTarget = new THREE.Vector3();
+  function board(index: number) {
+    const boat = boats.boats[index];
+    if (!boat || net) return;
+    driving = index;
+    player.yaw = boat.state.yaw;
+    player.pitch = -0.28;
+    lookIdle = 0;
+  }
+  function leaveBoat() {
+    if (driving === null) return;
+    const boat = boats.boats[driving]!;
+    const spot = disembarkPoint(world.collision, boat.state);
+    player.teleport(spot);
+    player.yaw = boat.state.yaw;
+    player.pitch = 0;
+    driving = null;
+  }
+  /** Aim points along every boat's deck: E to board from the pier, the beach or the water. */
+  const boatTargets: Interactable[] = boats.boats.flatMap((b) =>
+    [-2.4, -1.2, 0, 1.2, 2.4].map(
+      (along): Interactable => ({
+        get x() {
+          return b.object.position.x - Math.sin(b.state.yaw) * along;
+        },
+        get y() {
+          return b.object.position.y + 1.2;
+        },
+        get z() {
+          return b.object.position.z - Math.cos(b.state.yaw) * along;
+        },
+        aimHeight: 0,
+        range: 4.2,
+        prompt: () => (net ? { text: 'Boats are solo-only for now', blocked: true } : { text: 'Board the boat' }),
+        interact: () => {
+          board(b.index);
+          return true;
+        },
+      }),
+    ),
+  );
+
 
   const finish = (outcome: MatchOutcome) => {
     ended = outcome;
@@ -338,17 +415,44 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       net?.reconcile(player);
       accumulator += dt;
       while (accumulator >= STEP) {
-        const used = player.fixedStep({
-          move: input.active && !ended ? input.move() : zero,
-          sprint: input.held('sprint'),
-          jump: input.consume('jump'),
-        });
-        net?.recordInput(used, player.pitch);
+        const move = input.active && !ended ? input.move() : zero;
+        if (driving === null) {
+          const used = player.fixedStep({ move, sprint: input.held('sprint'), jump: input.consume('jump') });
+          net?.recordInput(used, player.pitch);
+        }
+        boats.step(world.collision, driving, { throttle: move.y, steer: move.x }, STEP);
         accumulator -= STEP;
       }
-      player.renderPosition(accumulator / STEP, dt, feet);
-      camera.position.set(feet.x, feet.y + PLAYER_MOVEMENT.eyeHeight, feet.z);
-      camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+      boats.update(accumulator / STEP, dt, now / 1000, camera.position);
+      if (driving === null) {
+        player.renderPosition(accumulator / STEP, dt, feet);
+        camera.position.set(feet.x, feet.y + PLAYER_MOVEMENT.eyeHeight, feet.z);
+        camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+      } else {
+        // Chase camera: orbit with the mouse, swing back behind the boat when the look is left alone.
+        const boat = boats.boats[driving]!;
+        boats.helm(driving, feet);
+        lookIdle = Math.abs(look.yaw) + Math.abs(look.pitch) > 1e-4 ? 0 : lookIdle + dt;
+        if (lookIdle > CHASE_RECENTER_DELAY && Math.abs(boat.state.speed) > 1.5) {
+          const behind = boat.state.yaw + (boat.state.speed < 0 ? Math.PI : 0);
+          const diff = Math.atan2(Math.sin(behind - player.yaw), Math.cos(behind - player.yaw));
+          player.yaw += diff * (1 - Math.exp(-1.8 * dt));
+        }
+        const pitch = THREE.MathUtils.clamp(player.pitch, CHASE.minPitch, CHASE.maxPitch);
+        player.pitch = pitch;
+        chaseTarget.copy(boat.object.position).y += CHASE.lookHeight;
+        camera.position.set(
+          chaseTarget.x + Math.sin(player.yaw) * Math.cos(pitch) * CHASE.distance,
+          chaseTarget.y - Math.sin(pitch) * CHASE.distance,
+          chaseTarget.z + Math.cos(player.yaw) * Math.cos(pitch) * CHASE.distance,
+        );
+        camera.position.y = Math.max(
+          camera.position.y,
+          SEA_LEVEL + 0.8,
+          archipelago.heightAt(camera.position.x, camera.position.z) + 1.2,
+        );
+        camera.lookAt(chaseTarget);
+      }
       if (devCamera) {
         camera.position.copy(devCamera.from);
         camera.lookAt(devCamera.to);
@@ -386,19 +490,24 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     camera.getWorldDirection(viewDir);
     escape.beginFrame(elapsedMs);
     const playing = !aboard && !ended;
-    interaction.update(
-      input,
-      camera.position,
-      viewDir,
-      playing ? [...scavenging.interactables(), ...escape.interactables()] : [],
-      dt * 1000,
-    );
-    if (playing) scavenging.update(input, { feet, yaw: player.yaw });
+    if (driving !== null && playing) {
+      hud.setPrompt('Leave the boat', 'E');
+      if (input.pressed('interact')) leaveBoat();
+    } else {
+      interaction.update(
+        input,
+        camera.position,
+        viewDir,
+        playing ? [...scavenging.interactables(), ...escape.interactables(), ...boatTargets] : [],
+        dt * 1000,
+      );
+    }
+    if (playing && driving === null) scavenging.update(input, { feet, yaw: player.yaw });
     escape.update(input, feet, now / 1000);
     viewmodel.update(dt, camera, sky.lighting, player.speed, player.grounded || player.mode === 'swim');
 
     renderer.render(scene, camera);
-    if (!aboard) viewmodel.render(renderer);
+    if (!aboard && driving === null) viewmodel.render(renderer);
     hud.setClock(elapsedMs, timeScale);
     map.update(feet.x, feet.z, player.yaw);
 
@@ -407,7 +516,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       hud.setDebug(
         [
           `${fps.toFixed(0)} fps · ${info.calls} calls · ${(info.triangles / 1e6).toFixed(2)}M tris`,
-          `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · ${player.mode}${player.grounded || player.mode === 'swim' ? '' : ' (air)'} · ${player.speed.toFixed(1)} m/s`,
+          driving !== null
+            ? `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · boat ${driving} · ${boats.boats[driving]!.state.speed.toFixed(1)} m/s`
+            : `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · ${player.mode}${player.grounded || player.mode === 'swim' ? '' : ' (air)'} · ${player.speed.toFixed(1)} m/s`,
           `hour ${skyState.hour.toFixed(2)} · daylight ${skyState.daylight.toFixed(2)} · collapse ${skyState.collapse.toFixed(2)}`,
           `seed ${seed} · ${archipelago.islandAt(feet.x, feet.z)?.name ?? 'open sea'} · ${plantCount} plants · ${world.collision.shapeCount} solids`,
           net

@@ -58,3 +58,14 @@ Downloads the Poly Haven prop scans listed in `build-props.ts` (`PROPS`, 1K glTF
 - Simplified to a triangle budget, textures 512px WebP, geometry meshopt-compressed.
 
 Item definitions (`packages/content/src/defs/items.ts`) refer to props by node name; `proc_*` models are procedural props built by the client (`apps/client/src/world/props.ts`) for items with no fitting CC0 model.
+
+## Marina (pier and motorboat)
+
+```sh
+pnpm --filter @nearshore/tools-assets marina
+```
+
+Writes `apps/client/public/assets/marina/marina.glb` from Poly Haven's `modular_wooden_pier` (CC0) and the "Fisher boat" by Batuhan13 (CC BY 4.0, downloaded from the Objaverse mirror of Sketchfab into `.cache/objaverse/`):
+
+- `pier_mid`, `pier_mid_b`, `pier_end`, `pier_ramp`: pier sections centered on their footprints, deck at y = 0, running along z (sea end toward +z). Section spacing and the ramp's drop are in `MARINA` (`packages/sim/src/marina.ts`); change both together.
+- `fishing_boat`: scaled to 6.2 m, bow toward −z, origin on the waterline (`BOAT_WATERLINE`). Hull size and draft are in `MARINA_BOAT`.

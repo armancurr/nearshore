@@ -14,5 +14,7 @@ export * from './collision.ts';
 export * from './character.ts';
 export * from './summit-station.ts';
 export * from './archipelago.ts';
+export * from './marina.ts';
+export * from './boat.ts';
 export * from './match-world.ts';
 export * from './room.ts';

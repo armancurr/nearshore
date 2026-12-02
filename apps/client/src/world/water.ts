@@ -41,6 +41,23 @@ const INNER_STEP = 0.5;
 const STEP_GROWTH = 1.045;
 const SEGMENTS = 160;
 
+/**
+ * Height of the swell at (x, z), matching the water's vertex shader (vertical
+ * part of the Gerstner sum), for things that float: boats.
+ */
+export function swellHeight(x: number, z: number, seconds: number, depth: number, cameraDistance: number): number {
+  const amp =
+    THREE.MathUtils.smoothstep(depth, 0.2, 6) * (1 - THREE.MathUtils.smoothstep(cameraDistance, 140, 320));
+  let y = 0;
+  for (const w of WAVES) {
+    const k = (Math.PI * 2) / w.length;
+    const c = Math.sqrt(9.8 / k);
+    const f = k * (w.dir[0] * x + w.dir[1] * z - c * seconds);
+    y += ((w.steepness * amp) / k) * Math.sin(f);
+  }
+  return y;
+}
+
 export interface WaterLighting {
   skyTop: THREE.Color;
   skyHorizon: THREE.Color;

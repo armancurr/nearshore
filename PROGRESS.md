@@ -58,7 +58,7 @@ Re-plan 2026-12-02: build the world solo first (map, escapes, the Nearshore, wor
 - [ ] Per-island vegetation sets (every island uses `jungle` for now)
 - [x] LOD for the whole archipelago (3 terrain levels per chunk with skirts, far-canopy crowns past the tree draw distance, islands out of range skip vegetation streaming, longer daytime fog so the other islands are visible); map view (M)
 - [x] Swimming between islands (~200 m channels; boats come with the marinas)
-- [ ] Marina + old motorboat on every island
+- [x] Marina + old motorboat on every island (wooden pier on a beach by a trailhead, out to water deep enough to moor; drive with W/S/A/D and a chase camera, run aground in the shallows; solo only until boats go online)
 
 ## Phase 6 — Escape Routes
 

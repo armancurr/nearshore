@@ -8,7 +8,8 @@
     "rocks": "node build-rocks.ts",
     "props": "node build-props.ts",
     "trees": "node build-trees.ts",
-    "plants": "node build-plants.ts"
+    "plants": "node build-plants.ts",
+    "marina": "node build-marina.ts"
   },
   "devDependencies": {
     "@dgreenheck/ez-tree": "1.1.0",

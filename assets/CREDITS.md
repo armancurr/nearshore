@@ -32,3 +32,5 @@ Check the license on the asset's own page; CC0 is preferred.
 | Shrub 03 (undergrowth) → `apps/client/public/assets/plants/plants.glb` | Poly Haven | Rico Cilliers | CC0 1.0 | https://polyhaven.com/a/shrub_03 | 2026-12-02 |
 | Nettle Plant (nettle patches) → `apps/client/public/assets/plants/plants.glb` | Poly Haven | Rob Tuytel, Rico Cilliers | CC0 1.0 | https://polyhaven.com/a/nettle_plant | 2026-12-02 |
 | Periwinkle Plant (flowers) → `apps/client/public/assets/plants/plants.glb` | Poly Haven | Amal Kumar | CC0 1.0 | https://polyhaven.com/a/periwinkle_plant | 2026-12-02 |
+| Modular Wooden Pier (marina piers: 4 sections) → `apps/client/public/assets/marina/marina.glb` | Poly Haven | Rico Cilliers | CC0 1.0 | https://polyhaven.com/a/modular_wooden_pier | 2026-12-02 |
+| Fisher boat (the old motorboat at every marina; rescaled to 6.2 m) → `apps/client/public/assets/marina/marina.glb` | Sketchfab (via the Objaverse mirror) | Batuhan13 | CC BY 4.0 | https://sketchfab.com/3d-models/fisher-boat-385b039e95754dca8d8c045ed0c515cf | 2026-12-02 |

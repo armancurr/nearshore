@@ -35,3 +35,7 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Grass translucency (light through blades against the sun) and a trampled path where players walk.
 - Smaller trees.glb (8.6 MB): 512 px bark, shared leaf atlases, KTX2.
 - Leaf litter, fallen logs (Poly Haven `dead_tree_trunk`) and stumps (`tree_stump_01`/`02`) on the forest floor.
+- Boats online: boat state on the Match DO (driver seat, inputs like the character), and remote players seen at the helm.
+- Boat feel: a driver figure at the helm, engine sound tied to throttle, bow spray and a foam wake, a first-person helm view as an option, collision with other boats and swimmers.
+- Pier ladders (climb out of the water onto the deck) and mooring ropes that tie the boat when it's at its berth.
+- Hide the "TENEDOS" name on the boat's hull texture (or paint a name per island).

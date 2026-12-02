@@ -32,6 +32,8 @@ export const DROP_DISTANCE = 0.8;
 /** Anything that can be aimed at: an item, a console. `aimHeight` is how far above `y` to aim (default 0.08). */
 export interface AimPoint extends Vec3 {
   readonly aimHeight?: number;
+  /** Reach for this target instead of the default (big things like boats can be used from farther). */
+  readonly range?: number;
 }
 
 /**
@@ -52,13 +54,14 @@ export function findInteractTarget<T extends AimPoint>(
     const dy = it.y + (it.aimHeight ?? 0.08) - eye.y;
     const dz = it.z - eye.z;
     const dist = Math.hypot(dx, dy, dz);
-    if (dist > opts.range) continue;
+    const range = it.range ?? opts.range;
+    if (dist > range) continue;
     const along = dx * dir.x + dy * dir.y + dz * dir.z;
     if (along <= 0) continue;
     const off = Math.sqrt(Math.max(dist * dist - along * along, 0));
     const allowed = opts.aim * Math.max(along, 0.5);
     if (off > allowed) continue;
-    const score = off / allowed + dist / opts.range;
+    const score = off / allowed + dist / range;
     if (score < bestScore) {
       bestScore = score;
       best = it;
