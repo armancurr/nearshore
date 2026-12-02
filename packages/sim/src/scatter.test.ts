@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { createForestField, FOREST_THRESHOLD, scatterLayer, type ScatterLayer } from './scatter.ts';
+import { generateIsland } from './terrain.ts';
+
+const island = generateIsland(42);
+const trees: ScatterLayer = {
+  models: ['a', 'b', 'c'],
+  density: 1,
+  height: [2, 40],
+  maxSlopeDeg: 30,
+  habitat: 'forest',
+  scale: [1, 2],
+  sink: 0.2,
+};
+
+describe('scatterLayer', () => {
+  const placements = scatterLayer(island, trees, 0);
+
+  it('is deterministic', () => {
+    expect(scatterLayer(island, trees, 0)).toEqual(placements);
+    expect(scatterLayer(island, trees, 1)).not.toEqual(placements);
+  });
+
+  it('places a reasonable number of instances', () => {
+    expect(placements.length).toBeGreaterThan(100);
+  });
+
+  it('respects height, slope, scale and model rules', () => {
+    for (const p of placements) {
+      const h = island.heightAt(p.x, p.z);
+      expect(h).toBeGreaterThanOrEqual(2);
+      expect(h).toBeLessThanOrEqual(40);
+      expect(p.y).toBeCloseTo(h - 0.2, 5);
+      expect(island.slopeAt(p.x, p.z)).toBeLessThanOrEqual(30);
+      expect(p.scale).toBeGreaterThanOrEqual(1);
+      expect(p.scale).toBeLessThanOrEqual(2);
+      expect([0, 1, 2]).toContain(p.model);
+    }
+  });
+
+  it('honors model weights', () => {
+    const weighted = scatterLayer(island, { ...trees, weights: [8, 1, 1] }, 0);
+    const share = weighted.filter((p) => p.model === 0).length / weighted.length;
+    expect(share).toBeGreaterThan(0.7);
+    expect(share).toBeLessThan(0.9);
+  });
+
+  it('keeps forest layers mostly in forest and open layers mostly out of it', () => {
+    const forest = createForestField(island.seed);
+    const open = scatterLayer(island, { ...trees, habitat: 'open' }, 0);
+    const inForest = (ps: typeof placements) =>
+      ps.filter((p) => forest(p.x, p.z) > FOREST_THRESHOLD).length / ps.length;
+    expect(inForest(placements)).toBeGreaterThan(0.85);
+    expect(inForest(open)).toBeLessThan(0.15);
+  });
+});

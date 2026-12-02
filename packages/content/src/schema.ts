@@ -23,21 +23,75 @@ export const ItemDef = z.object({
 });
 export type ItemDef = z.infer<typeof ItemDef>;
 
+/**
+ * Vegetation (§3, §3.1). A set is the flora of one island type; layers are
+ * scattered deterministically from the match seed by `@nearshore/sim`.
+ * `category` picks the shared rendering treatment (draw distance, shadows,
+ * wind), so islands differ in species, not in look.
+ */
+export const VegetationCategory = z.enum(['tree', 'rock', 'bush', 'ground']);
+export type VegetationCategory = z.infer<typeof VegetationCategory>;
+
+const Range = z
+  .tuple([z.number(), z.number()])
+  .refine(([min, max]) => min <= max, 'range must be [min, max]');
+
+export const VegetationLayerDef = z.object({
+  id: ContentId,
+  category: VegetationCategory,
+  /** Model names in the nature pack (GLB node names, e.g. "CommonTree_1"). */
+  models: z.array(z.string().min(1)).min(1),
+  /** Relative pick weight per model (same length as `models`); equal if omitted. */
+  weights: z.array(z.number().positive()).optional(),
+  /** Instances per 100 m² where the rules allow it. */
+  density: z.number().positive().max(50),
+  /** Allowed terrain height range, in meters above sea level. */
+  height: Range,
+  maxSlopeDeg: z.number().min(0).max(90),
+  habitat: z.enum(['forest', 'open', 'any']).default('any'),
+  scale: Range.refine(([min]) => min > 0, 'scale must be positive'),
+  /** How far to sink the model into the ground, in meters. */
+  sink: z.number().min(0).default(0.1),
+  /** Solid trunk/body players collide with; scaled with the instance. Omit to walk through. */
+  collider: z.object({ radius: z.number().positive(), height: z.number().positive() }).optional(),
+}).refine((l) => !l.weights || l.weights.length === l.models.length, {
+  message: 'weights must have one entry per model',
+  path: ['weights'],
+});
+export type VegetationLayerDef = z.infer<typeof VegetationLayerDef>;
+
+export const VegetationSetDef = z.object({
+  id: ContentId,
+  name: z.string().min(1),
+  layers: z.array(VegetationLayerDef).min(1),
+});
+export type VegetationSetDef = z.infer<typeof VegetationSetDef>;
+
+function checkUniqueIds(
+  ctx: z.RefinementCtx,
+  list: readonly { id: string }[],
+  path: (string | number)[],
+  what: string,
+): void {
+  const seen = new Set<string>();
+  for (const [i, entry] of list.entries()) {
+    if (seen.has(entry.id)) {
+      ctx.addIssue({ code: 'custom', message: `duplicate ${what} id "${entry.id}"`, path: [...path, i, 'id'] });
+    }
+    seen.add(entry.id);
+  }
+}
+
 export const ContentBundle = z
   .object({
     items: z.array(ItemDef),
+    vegetationSets: z.array(VegetationSetDef),
   })
   .superRefine((bundle, ctx) => {
-    const seen = new Set<string>();
-    for (const [i, item] of bundle.items.entries()) {
-      if (seen.has(item.id)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `duplicate item id "${item.id}"`,
-          path: ['items', i, 'id'],
-        });
-      }
-      seen.add(item.id);
+    checkUniqueIds(ctx, bundle.items, ['items'], 'item');
+    checkUniqueIds(ctx, bundle.vegetationSets, ['vegetationSets'], 'vegetation set');
+    for (const [i, set] of bundle.vegetationSets.entries()) {
+      checkUniqueIds(ctx, set.layers, ['vegetationSets', i, 'layers'], 'vegetation layer');
     }
   });
 export type ContentBundle = z.infer<typeof ContentBundle>;

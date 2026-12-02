@@ -1,0 +1,115 @@
+import { createRng } from './rng.ts';
+import { createNoise2D, deriveSeed, fbm, lerp } from './noise.ts';
+import type { Terrain } from './terrain.ts';
+
+/**
+ * Deterministic vegetation scatter (§3: "random vegetation scatter"). Layers
+ * come from content definitions; this only decides where things go. Each layer
+ * gets its own RNG stream so adding a layer never reshuffles the others.
+ */
+
+export type Habitat = 'forest' | 'open' | 'any';
+
+/** Structural subset of a content vegetation layer that scatter needs. */
+export interface ScatterLayer {
+  readonly models: readonly string[];
+  /** Relative pick weight per model; equal if omitted. */
+  readonly weights?: readonly number[] | undefined;
+  /** Instances per 100 m² where the rules allow it. */
+  readonly density: number;
+  /** Allowed terrain height range [min, max], in meters. */
+  readonly height: readonly [number, number];
+  readonly maxSlopeDeg: number;
+  readonly habitat: Habitat;
+  readonly scale: readonly [number, number];
+  /** How far to sink the model into the ground, so bases never float on slopes. */
+  readonly sink: number;
+}
+
+export interface Placement {
+  /** Index into `layer.models`. */
+  model: number;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  scale: number;
+}
+
+/** Above this value of the forest field, a point counts as forest. */
+export const FOREST_THRESHOLD = 0.5;
+
+/** Forest density field in [0, 1]: big patches of jungle with clearings between. */
+export function createForestField(seed: number): (x: number, z: number) => number {
+  const noise = createNoise2D(deriveSeed(seed, 100));
+  return (x, z) => fbm(noise, x / 90, z / 90, 3) * 0.5 + 0.5;
+}
+
+export function scatterLayer(terrain: Terrain, layer: ScatterLayer, layerIndex: number): Placement[] {
+  const seed = deriveSeed(terrain.seed, 1000 + layerIndex);
+  const rng = createRng(seed);
+  const forest = createForestField(terrain.seed);
+  const out: Placement[] = [];
+
+  // Jittered grid: one candidate per cell keeps a rough minimum spacing.
+  const cell = Math.sqrt(100 / layer.density);
+  const half = terrain.params.size / 2;
+  const cells = Math.floor(terrain.params.size / cell);
+  const [minH, maxH] = layer.height;
+  const pickModel = createPicker(layer.models.length, layer.weights);
+
+  for (let cz = 0; cz < cells; cz++) {
+    for (let cx = 0; cx < cells; cx++) {
+      // Always draw the same number of values per cell so rules don't shift the stream.
+      const jx = rng.next();
+      const jz = rng.next();
+      const pick = rng.next();
+      const rot = rng.next();
+      const scl = rng.next();
+      const keep = rng.next();
+
+      const x = -half + (cx + jx) * cell;
+      const z = -half + (cz + jz) * cell;
+      const h = terrain.heightAt(x, z);
+      if (h < minH || h > maxH) continue;
+      if (terrain.slopeAt(x, z) > layer.maxSlopeDeg) continue;
+
+      if (layer.habitat !== 'any') {
+        const f = forest(x, z);
+        // Soft edge: probability ramps across ±0.08 of the threshold.
+        const t = (f - FOREST_THRESHOLD) / 0.08;
+        const inForest = Math.min(1, Math.max(0, 0.5 + t * 0.5));
+        const p = layer.habitat === 'forest' ? inForest : 1 - inForest;
+        if (keep >= p) continue;
+      }
+
+      out.push({
+        model: pickModel(pick),
+        x,
+        y: h - layer.sink,
+        z,
+        rotY: rot * Math.PI * 2,
+        scale: lerp(layer.scale[0], layer.scale[1], scl),
+      });
+    }
+  }
+  return out;
+}
+
+/** Maps a uniform [0, 1) value to a model index, honoring optional weights. */
+function createPicker(count: number, weights: readonly number[] | undefined): (u: number) => number {
+  if (!weights || weights.length !== count) {
+    return (u) => Math.min(count - 1, Math.floor(u * count));
+  }
+  const total = weights.reduce((a, b) => a + b, 0);
+  const cumulative: number[] = [];
+  let acc = 0;
+  for (const w of weights) {
+    acc += w / total;
+    cumulative.push(acc);
+  }
+  return (u) => {
+    const i = cumulative.findIndex((c) => u < c);
+    return i === -1 ? count - 1 : i;
+  };
+}
