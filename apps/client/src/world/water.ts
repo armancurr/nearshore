@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createRng, SEA_LEVEL, type Terrain } from '@nearshore/sim';
+import { createRng, OPEN_SEA_DEPTH, SEA_LEVEL, type Archipelago, type Terrain } from '@nearshore/sim';
 import type { Palette } from '../theme/palette.ts';
 
 /**
@@ -12,7 +12,7 @@ import type { Palette } from '../theme/palette.ts';
  * - Color: Schlick Fresnel between the water body and the sky (reflected
  *   direction through the same gradient as the sky dome), a GGX sun/moon
  *   glint, and light scattered through wave crests.
- * - Depth: the island heightmap is uploaded as a water-depth texture, so the
+ * - Depth: every island's heightmap is packed into one water-depth atlas, so the
  *   shader knows how much water each pixel looks through, without a depth
  *   pre-pass. Shallow water is clear and turquoise over the seabed, deep water
  *   opaque; foam laps along the shore in bands that run up the beach.
@@ -51,16 +51,16 @@ export interface WaterLighting {
   ambient: THREE.Color;
 }
 
-export function createWater(terrain: Terrain, palette: Palette) {
+export function createWater(archipelago: Archipelago, palette: Palette) {
   const w = palette.water;
-  const depth = createDepthTexture(terrain);
+  const depth = createDepthAtlas(archipelago.islands.map((i) => i.terrain));
   const ripples = createRippleTexture(RIPPLE_SIZE, 7);
-  const size = terrain.cellSize * (Math.sqrt(terrain.heights.length) - 1);
 
   const uniforms = {
     uTime: { value: 0 },
-    uDepth: { value: depth },
-    uDepthRect: { value: new THREE.Vector3(terrain.origin, terrain.origin, 1 / size) },
+    uDepth: { value: depth.texture },
+    uIslandRect: { value: depth.rects },
+    uIslandAtlas: { value: depth.atlas },
     uRipples: { value: ripples },
     uWaves: { value: WAVES.map((v) => new THREE.Vector4(v.dir[0], v.dir[1], v.steepness, v.length)) },
     uSkyTop: { value: new THREE.Color() },
@@ -87,7 +87,12 @@ export function createWater(terrain: Terrain, palette: Palette) {
     depthWrite: false,
     side: THREE.DoubleSide,
     fog: true,
-    defines: { WAVE_COUNT: WAVES.length, SEA_LEVEL: SEA_LEVEL.toFixed(3) },
+    defines: {
+      WAVE_COUNT: WAVES.length,
+      SEA_LEVEL: SEA_LEVEL.toFixed(3),
+      ISLAND_COUNT: depth.rects.length,
+      OPEN_SEA_DEPTH: OPEN_SEA_DEPTH.toFixed(3),
+    },
   });
   // merge() clones uniform values; keep ours by reference so updates land.
   Object.assign(material.uniforms, uniforms);
@@ -146,19 +151,48 @@ function createPolarGrid(): THREE.BufferGeometry {
   return geometry;
 }
 
-/** Water depth (sea level minus ground) per heightmap vertex, as a half-float texture. */
-function createDepthTexture(terrain: Terrain): THREE.DataTexture {
-  const res = Math.round(Math.sqrt(terrain.heights.length));
-  const data = new Uint16Array(res * res);
-  for (let i = 0; i < data.length; i++) {
-    data[i] = THREE.DataUtils.toHalfFloat(SEA_LEVEL - terrain.heights[i]!);
+/**
+ * Water depth (sea level minus ground) for every island, packed side by side
+ * into one half-float atlas. Per island: its world rect (originX, originZ,
+ * 1 / size) and where its texels sit in the atlas (u0, v0, u span, v span).
+ */
+function createDepthAtlas(islands: readonly Terrain[]) {
+  const sizes = islands.map((t) => Math.round(Math.sqrt(t.heights.length)));
+  // Shelf packing, two islands per row.
+  const placed: { x: number; y: number }[] = [];
+  let width = 0;
+  let height = 0;
+  for (let i = 0; i < sizes.length; i += 2) {
+    const a = sizes[i]!;
+    const b = sizes[i + 1] ?? 0;
+    placed.push({ x: 0, y: height });
+    if (i + 1 < sizes.length) placed.push({ x: a, y: height });
+    width = Math.max(width, a + b);
+    height += Math.max(a, b);
   }
-  const texture = new THREE.DataTexture(data, res, res, THREE.RedFormat, THREE.HalfFloatType);
+  const data = new Uint16Array(width * height).fill(THREE.DataUtils.toHalfFloat(OPEN_SEA_DEPTH));
+  islands.forEach((t, k) => {
+    const res = sizes[k]!;
+    const { x: ox, y: oy } = placed[k]!;
+    for (let iz = 0; iz < res; iz++) {
+      for (let ix = 0; ix < res; ix++) {
+        data[(oy + iz) * width + ox + ix] = THREE.DataUtils.toHalfFloat(SEA_LEVEL - t.heights[iz * res + ix]!);
+      }
+    }
+  });
+  const texture = new THREE.DataTexture(data, width, height, THREE.RedFormat, THREE.HalfFloatType);
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearFilter;
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.needsUpdate = true;
-  return texture;
+  const rects = islands.map((t) => new THREE.Vector3(t.originX, t.originZ, 1 / t.params.size));
+  // Texel centers: vertex 0 sits at the middle of texel 0, the last vertex at the middle of texel res-1.
+  const atlas = islands.map((_, k) => {
+    const res = sizes[k]!;
+    const { x, y } = placed[k]!;
+    return new THREE.Vector4((x + 0.5) / width, (y + 0.5) / height, (res - 1) / width, (res - 1) / height);
+  });
+  return { texture, rects, atlas };
 }
 
 /**
@@ -250,14 +284,19 @@ function createRippleTexture(size: number, seed: number): THREE.DataTexture {
 const COMMON = /* glsl */ `
   uniform float uTime;
   uniform sampler2D uDepth;
-  uniform vec3 uDepthRect;
+  uniform vec3 uIslandRect[ISLAND_COUNT];
+  uniform vec4 uIslandAtlas[ISLAND_COUNT];
   uniform vec4 uWaves[WAVE_COUNT];
 
-  /** Water depth below sea level at a world xz (deep outside the heightmap). */
+  /** Water depth below sea level at a world xz (the open seabed between the islands). */
   float waterDepth(vec2 xz) {
-    vec2 uv = (xz - uDepthRect.xy) * uDepthRect.z;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 60.0;
-    return texture2D(uDepth, uv).r;
+    for (int i = 0; i < ISLAND_COUNT; i++) {
+      vec2 uv = (xz - uIslandRect[i].xy) * uIslandRect[i].z;
+      if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
+        return texture2D(uDepth, uIslandAtlas[i].xy + uv * uIslandAtlas[i].zw).r;
+      }
+    }
+    return OPEN_SEA_DEPTH;
   }
 
   /** Swell height factor: calm in the shallows, faded out far from the camera. */

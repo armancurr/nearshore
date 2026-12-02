@@ -3,9 +3,9 @@ import type { WireInput } from '@nearshore/shared';
 import { CHARACTER_STEP, stepCharacter } from './character.ts';
 import { createMatchWorld } from './match-world.ts';
 import { MatchRoom, RECONNECT_GRACE_MS, STEPS_PER_TICK } from './room.ts';
-import { generateIsland } from './terrain.ts';
+import { generateArchipelago } from './archipelago.ts';
 
-const world = createMatchWorld(generateIsland(5), []);
+const world = createMatchWorld(generateArchipelago(5), [{ id: 'jungle', layers: [] }]);
 const inputs = (from: number, n: number, my = 1): WireInput[] =>
   Array.from({ length: n }, (_, i) => ({ s: from + i, mx: 0, my, yaw: 0.4, pitch: 0.1, sprint: false, jump: false }));
 

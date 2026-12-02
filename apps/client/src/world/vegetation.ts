@@ -146,6 +146,8 @@ export function buildVegetation(
   };
 
   const buckets: Bucket[] = [];
+  /** Far canopy: one blob per tree, drawn only where the real trees have faded out. */
+  const far: { matrix: THREE.Matrix4; color: THREE.Color }[] = [];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
@@ -163,6 +165,25 @@ export function buildVegetation(
       if (!parts) throw new Error(`vegetation layer "${layer.id}": model "${modelName}" not in nature.glb`);
       const mine = placements.filter((p) => p.model === modelIndex);
       if (mine.length === 0) return;
+
+      if (layer.category === 'tree') {
+        const look = /pine/i.test(modelName) ? 'conifer' : /dead/i.test(modelName) ? null : 'foliage';
+        const crown = crownOf(parts);
+        if (look && crown) {
+          const color = rampColors(palette.vegetation[look])[0];
+          for (const p of mine) {
+            const s = p.scale;
+            far.push({
+              matrix: new THREE.Matrix4().compose(
+                pos.set(p.x, p.y + crown.y * s, p.z),
+                q.setFromAxisAngle(up, p.rotY),
+                scl.set(crown.rx * s, crown.ry * s, crown.rx * s),
+              ),
+              color,
+            });
+          }
+        }
+      }
 
       const matrices = new Float32Array(mine.length * 16);
       const xs = new Float32Array(mine.length);
@@ -201,7 +222,15 @@ export function buildVegetation(
     });
   });
 
+  if (far.length > 0) group.add(createFarCanopy(far, TREATMENT.tree.drawDistance));
+
   const lastStream = new THREE.Vector3(Infinity, 0, Infinity);
+  const maxDraw = Math.max(...Object.values(TREATMENT).map((t) => t.drawDistance));
+  const x0 = terrain.originX;
+  const z0 = terrain.originZ;
+  const x1 = x0 + terrain.params.size;
+  const z1 = z0 + terrain.params.size;
+  let inRange = true;
 
   const stream = (mesh: THREE.InstancedMesh, b: Bucket, x: number, z: number, range: number) => {
     const r2 = range * range;
@@ -229,6 +258,12 @@ export function buildVegetation(
       const dz = camera.z - lastStream.z;
       if (dx * dx + dz * dz < RESTREAM_DISTANCE * RESTREAM_DISTANCE) return;
       lastStream.copy(camera);
+      // A whole island out of draw range: empty its buffers once, then skip it.
+      const ox = Math.max(x0 - camera.x, 0, camera.x - x1);
+      const oz = Math.max(z0 - camera.z, 0, camera.z - z1);
+      const near = Math.hypot(ox, oz) < maxDraw;
+      if (!near && !inRange) return;
+      inRange = near;
       for (const b of buckets) {
         const t = TREATMENT[b.category];
         stream(b.mesh, b, camera.x, camera.z, t.drawDistance);
@@ -236,6 +271,58 @@ export function buildVegetation(
       }
     },
   };
+}
+
+/** Rough crown of a tree model: middle height and radii of its upper part, in model units. */
+function crownOf(parts: readonly ModelPart[]): { y: number; rx: number; ry: number } | null {
+  const box = new THREE.Box3();
+  for (const part of parts) {
+    part.geometry.computeBoundingBox();
+    if (part.geometry.boundingBox) box.union(part.geometry.boundingBox);
+  }
+  if (box.isEmpty()) return null;
+  const height = box.max.y - Math.max(box.min.y, 0);
+  const width = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+  return { y: box.max.y - height * 0.32, rx: width * 0.42, ry: height * 0.36 };
+}
+
+/**
+ * Distant forest as low-poly crowns (§6.4 LOD): the real trees stop at their
+ * draw distance, so from another island the forest would be gone. These
+ * blobs grow in exactly where the trees fade out.
+ */
+function createFarCanopy(crowns: readonly { matrix: THREE.Matrix4; color: THREE.Color }[], drawDistance: number) {
+  const geometry = new THREE.IcosahedronGeometry(1, 1);
+  const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, flatShading: false });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uFarFade = { value: new THREE.Vector2(drawDistance * 0.8, drawDistance) };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 uFarFade;')
+      .replace(
+        '#include <project_vertex>',
+        /* glsl */ `
+        vec4 mvPosition = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          mvPosition = instanceMatrix * mvPosition;
+          vec3 base = instanceMatrix[3].xyz;
+          float grow = smoothstep(uFarFade.x, uFarFade.y, distance(base.xz, cameraPosition.xz));
+          mvPosition.xyz = base + (mvPosition.xyz - base) * grow;
+        #endif
+        mvPosition = modelViewMatrix * mvPosition;
+        gl_Position = projectionMatrix * mvPosition;`,
+      );
+  };
+  material.customProgramCacheKey = () => 'nearshore-far-canopy';
+  const mesh = new THREE.InstancedMesh(geometry, material, crowns.length);
+  crowns.forEach((c, i) => {
+    mesh.setMatrixAt(i, c.matrix);
+    mesh.setColorAt(i, c.color);
+  });
+  mesh.computeBoundingSphere();
+  mesh.receiveShadow = false;
+  mesh.castShadow = false;
+  mesh.name = 'far-canopy';
+  return mesh;
 }
 
 /** Which palette ramp a nature-pack or rock-scan material gets, by material name. */

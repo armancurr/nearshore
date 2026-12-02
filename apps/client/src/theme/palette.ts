@@ -188,6 +188,21 @@ export interface Palette {
     bodies: string[];
     visor: string;
   };
+  /** The map (M): sea by depth, land by height, trails, markers. */
+  map: {
+    deep: string;
+    shallow: string;
+    sand: string;
+    low: string;
+    high: string;
+    peak: string;
+    trail: string;
+    coast: string;
+    site: string;
+    player: string;
+    label: string;
+    labelShadow: string;
+  };
   /** Ending-world accents: ash, embers, cracked-ground glow. */
   ash: string;
   ember: string;
@@ -217,8 +232,8 @@ export const palette: Palette = {
     dawn: {
       skyTop: sky.night,
       skyHorizon: mix(sky.glow, sky.dusk, 0.3),
-      fogNear: 30,
-      fogFar: 210,
+      fogNear: 60,
+      fogFar: 720,
       light: mix(flora.bone, sky.glow, 0.45),
       lightIntensity: 1.6,
       hemiSky: mix(sky.glow, sky.dusk, 0.5),
@@ -230,8 +245,8 @@ export const palette: Palette = {
     day: {
       skyTop: mix(sky.dusk, sky.night, 0.35),
       skyHorizon: sky.glow,
-      fogNear: 50,
-      fogFar: 270,
+      fogNear: 90,
+      fogFar: 1000,
       light: mix(flora.bone, sky.glow, 0.15),
       lightIntensity: 2.6,
       hemiSky: mix(sky.glow, sky.dusk, 0.3),
@@ -243,8 +258,8 @@ export const palette: Palette = {
     dusk: {
       skyTop: sky.abyss,
       skyHorizon: mix(sky.dusk, sky.glow, 0.45),
-      fogNear: 30,
-      fogFar: 200,
+      fogNear: 45,
+      fogFar: 560,
       light: sky.glow,
       lightIntensity: 1.3,
       hemiSky: sky.dusk,
@@ -256,8 +271,8 @@ export const palette: Palette = {
     night: {
       skyTop: sky.abyss,
       skyHorizon: sky.night,
-      fogNear: 8,
-      fogFar: 120,
+      fogNear: 10,
+      fogFar: 240,
       light: mix(sky.dusk, sky.glow, 0.5),
       lightIntensity: 0.55,
       hemiSky: sky.dusk,
@@ -270,7 +285,7 @@ export const palette: Palette = {
       skyTop: sky.abyss,
       skyHorizon: mix(flora.wine, sky.abyss, 0.3),
       fogNear: 8,
-      fogFar: 110,
+      fogFar: 180,
       light: mix(flora.wine, flora.bone, 0.35),
       lightIntensity: 0.5,
       hemiSky: flora.plum,
@@ -376,6 +391,20 @@ export const palette: Palette = {
       flora.plum,
     ],
     visor: flora.char,
+  },
+  map: {
+    deep: mix(sea.blush, sky.abyss, 0.72),
+    shallow: mix(sea.blush, sky.night, 0.3),
+    sand: mix(land.mist, land.clay, 0.25),
+    low: mix(land.clay, flora.plum, 0.35),
+    high: land.slate,
+    peak: mix(land.mist, land.slate, 0.3),
+    trail: mix(flora.bone, land.clay, 0.25),
+    coast: flora.bone,
+    site: sky.glow,
+    player: flora.bone,
+    label: flora.bone,
+    labelShadow: sky.abyss,
   },
   ash: '#8d8680',
   ember: '#ff6a2b',

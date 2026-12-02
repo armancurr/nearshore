@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMatchWorld, spawnFor } from './match-world.ts';
-import { generateIsland } from './terrain.ts';
+import { generateArchipelago } from './archipelago.ts';
 
 const layer = {
   models: ['tree'],
@@ -15,11 +15,12 @@ const layer = {
 };
 
 describe('match world', () => {
-  const terrain = generateIsland(3);
-  const a = createMatchWorld(terrain, [layer]);
+  const archipelago = generateArchipelago(3);
+  const sets = [{ id: 'jungle', layers: [layer] }];
+  const a = createMatchWorld(archipelago, sets);
 
   it('is the same from the same seed', () => {
-    const b = createMatchWorld(terrain, [layer]);
+    const b = createMatchWorld(archipelago, sets);
     expect(b.collision.shapeCount).toBe(a.collision.shapeCount);
     expect(b.station.boxes).toEqual(a.station.boxes);
     expect(a.collision.shapeCount).toBeGreaterThan(a.station.boxes.length + a.station.cylinders.length);

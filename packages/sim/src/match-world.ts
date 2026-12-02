@@ -4,6 +4,7 @@ import { deriveSeed } from './noise.ts';
 import { scatterLayer, type ScatterLayer } from './scatter.ts';
 import { summitStationLayout, type StationLayout } from './summit-station.ts';
 import type { SpawnPoint, Terrain } from './terrain.ts';
+import type { Archipelago } from './archipelago.ts';
 
 /**
  * Everything solid in a match, built the same way on the server and the
@@ -22,10 +23,16 @@ export interface Clearing {
   readonly radius: number;
 }
 
+/** A content vegetation set, as far as the world's colliders care. */
+export interface SolidSet {
+  readonly id: string;
+  readonly layers: readonly SolidLayer[];
+}
+
 export interface MatchWorld {
-  readonly terrain: Terrain;
+  readonly archipelago: Archipelago;
   readonly station: StationLayout;
-  /** Where vegetation doesn't grow: trailheads and the summit pad. */
+  /** Where vegetation doesn't grow: trailheads and the escape pads. */
   readonly clearings: readonly Clearing[];
   readonly spawns: readonly SpawnPoint[];
   readonly collision: CollisionWorld;
@@ -33,8 +40,11 @@ export interface MatchWorld {
 
 /** Beach trailheads, each facing up its trail: where players land. */
 export function spawnPoints(terrain: Terrain): SpawnPoint[] {
-  const starts = terrain.trails.trails.filter((t) => t.kind !== 'peak' && t.points.length > 1);
-  if (starts.length === 0) return [{ x: 0, y: terrain.heightAt(0, 0), z: 0, yaw: 0 }];
+  const starts = terrain.trails.trails.filter((t) => (t.kind === 'main' || t.kind === 'trailhead') && t.points.length > 1);
+  if (starts.length === 0) {
+    const { x, z } = terrain.center;
+    return [{ x, y: terrain.heightAt(x, z), z, yaw: 0 }];
+  }
   return starts.map((trail) => {
     const start = trail.points[0]!;
     const ahead = trail.points[Math.min(10, trail.points.length - 1)]!;
@@ -72,16 +82,30 @@ export function vegetationSolids(terrain: Terrain, layers: readonly SolidLayer[]
   return solids;
 }
 
-export function createMatchWorld(terrain: Terrain, layers: readonly SolidLayer[]): MatchWorld {
-  const station = summitStationLayout(terrain);
-  const spawns = spawnPoints(terrain);
-  const summit = terrain.sites.summit;
-  const clearings: Clearing[] = [
-    ...spawns.map((s) => ({ x: s.x, z: s.z, radius: 4 })),
-    { x: summit.x, z: summit.z, radius: summit.radius + 3 },
-  ];
-  const solids = vegetationSolids(terrain, layers, clearings);
-  const bound = terrain.params.size / 2 - 4.4;
-  const collision = createCollisionWorld(terrain, bound, [...solids, ...station.cylinders], station.boxes);
-  return { terrain, station, clearings, spawns, collision };
+/** Level pads and their margins, where nothing grows. */
+export function siteClearings(terrain: Terrain): Clearing[] {
+  const { summit, cliff, canopy } = terrain.sites;
+  const out: Clearing[] = [{ x: summit.x, z: summit.z, radius: summit.radius + 3 }];
+  if (cliff) out.push({ x: cliff.x, z: cliff.z, radius: cliff.radius + 3 });
+  if (canopy) out.push({ x: canopy.x, z: canopy.z, radius: canopy.radius + 2 });
+  return out;
+}
+
+export function createMatchWorld(archipelago: Archipelago, sets: readonly SolidSet[]): MatchWorld {
+  const main = archipelago.islands[0]!.terrain;
+  const station = summitStationLayout(main);
+  const spawns: SpawnPoint[] = [];
+  const clearings: Clearing[] = [];
+  const solids: StaticCylinder[] = [];
+  for (const island of archipelago.islands) {
+    const set = sets.find((s) => s.id === island.vegetation);
+    if (!set) throw new Error(`vegetation set "${island.vegetation}" missing from content`);
+    const mine = spawnPoints(island.terrain);
+    const cleared = [...mine.map((s) => ({ x: s.x, z: s.z, radius: 4 })), ...siteClearings(island.terrain)];
+    spawns.push(...mine);
+    clearings.push(...cleared);
+    solids.push(...vegetationSolids(island.terrain, set.layers, cleared));
+  }
+  const collision = createCollisionWorld(archipelago, archipelago.bound, [...solids, ...station.cylinders], station.boxes);
+  return { archipelago, station, clearings, spawns, collision };
 }

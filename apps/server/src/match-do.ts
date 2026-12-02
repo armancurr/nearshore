@@ -8,7 +8,7 @@ import {
   SIM_TICK_MS,
   type ServerMessage,
 } from '@nearshore/shared';
-import { createMatchWorld, generateIsland, MatchRoom, type RoomPlayerSave } from '@nearshore/sim';
+import { createMatchWorld, generateArchipelago, MatchRoom, type RoomPlayerSave } from '@nearshore/sim';
 
 /** Match facts that never change once the match exists. */
 interface MatchMeta {
@@ -64,9 +64,7 @@ export class MatchDO extends DurableObject<Env> {
   }
 
   private buildRoom(seed: number): MatchRoom {
-    const set = content.vegetationSets.find((s) => s.id === 'jungle');
-    if (!set) throw new Error('vegetation set "jungle" missing from content');
-    return new MatchRoom(createMatchWorld(generateIsland(seed), set.layers), seed);
+    return new MatchRoom(createMatchWorld(generateArchipelago(seed), content.vegetationSets), seed);
   }
 
   private async ensureMatch(): Promise<{ meta: MatchMeta; room: MatchRoom }> {

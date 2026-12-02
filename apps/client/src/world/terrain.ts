@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  createForestField,
+  islandForestField,
   createNoise2D,
   deriveSeed,
   fbm,
@@ -43,6 +43,17 @@ const LOOK: Record<TerrainLayer, LayerLook> = {
 
 /** Vertices per chunk side minus one; chunks are frustum-culled on their own. */
 const CHUNK_CELLS = 64;
+/**
+ * Level of detail per chunk: every `step`-th vertex from `distance` on. The
+ * coarse levels hang a skirt down their edges so T-junction gaps against a
+ * finer neighbor never show the sky through the ground.
+ */
+const LODS: readonly { step: number; distance: number }[] = [
+  { step: 1, distance: 0 },
+  { step: 4, distance: 230 },
+  { step: 16, distance: 700 },
+];
+const SKIRT_DEPTH = 4;
 const TEXTURE_SIZE = 1024;
 
 export const TERRAIN_TEXTURE_URL = `${import.meta.env.BASE_URL}assets/terrain/`;
@@ -110,7 +121,7 @@ async function loadPixels(url: string): Promise<Uint8ClampedArray> {
 
 export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, palette: Palette): THREE.Group {
   const { resolution: n } = terrain.params;
-  const { heights, cellSize, origin } = terrain;
+  const { heights, cellSize, originX, originZ } = terrain;
   const count = n * n;
 
   // Per-vertex data for the whole grid; chunks copy their window out of it.
@@ -118,7 +129,7 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
   const splat = new Uint8Array(count * 4);
   const extra = new Uint8Array(count * 3);
 
-  const forest = createForestField(terrain.seed);
+  const forest = islandForestField(terrain);
   const variationNoise = createNoise2D(deriveSeed(terrain.seed, 200));
   const edgeNoise = createNoise2D(deriveSeed(terrain.seed, 201));
   const h = (ix: number, iz: number) =>
@@ -129,8 +140,8 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
   for (let iz = 0; iz < n; iz++) {
     for (let ix = 0; ix < n; ix++) {
       const i = iz * n + ix;
-      const x = origin + ix * cellSize;
-      const z = origin + iz * cellSize;
+      const x = originX + ix * cellSize;
+      const z = originZ + iz * cellSize;
       const y = heights[i]!;
 
       const dx = (h(ix + 1, iz) - h(ix - 1, iz)) / (2 * cellSize);
@@ -174,58 +185,112 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
   const group = new THREE.Group();
   group.name = 'terrain';
 
-  // One shared index buffer: every chunk has the same topology.
-  const side = CHUNK_CELLS + 1;
-  const index: number[] = [];
-  for (let z = 0; z < CHUNK_CELLS; z++) {
-    for (let x = 0; x < CHUNK_CELLS; x++) {
-      const a = z * side + x;
-      const b = a + 1;
-      const c = a + side;
-      const d = c + 1;
-      // Counter-clockwise seen from above (+y).
-      index.push(a, c, b, b, c, d);
+  const indexCache = new Map<number, THREE.BufferAttribute>();
+  const gridIndex = (cells: number) => {
+    let attr = indexCache.get(cells);
+    if (attr) return attr;
+    const side = cells + 1;
+    const index: number[] = [];
+    for (let z = 0; z < cells; z++) {
+      for (let x = 0; x < cells; x++) {
+        const a = z * side + x;
+        const b = a + 1;
+        const c = a + side;
+        const d = c + 1;
+        // Counter-clockwise seen from above (+y).
+        index.push(a, c, b, b, c, d);
+      }
     }
-  }
-  const indexAttr = new THREE.BufferAttribute(new Uint16Array(index), 1);
+    // Skirt: one quad hanging under every edge segment (vertices after the grid).
+    if (cells < CHUNK_CELLS) {
+      const ring = edgeRing(cells);
+      const base = side * side;
+      for (let k = 0; k < ring.length; k++) {
+        const a = ring[k]!;
+        const b = ring[(k + 1) % ring.length]!;
+        const a2 = base + k;
+        const b2 = base + ((k + 1) % ring.length);
+        index.push(a, b, a2, b, b2, a2, a, a2, b, b, a2, b2);
+      }
+    }
+    attr = new THREE.BufferAttribute(new Uint16Array(index), 1);
+    indexCache.set(cells, attr);
+    return attr;
+  };
+
+  /** Chunk geometry relative to (px, pz), so the LOD object can sit at the chunk's middle. */
+  const chunkGeometry = (cx: number, cz: number, step: number, px: number, pz: number) => {
+    const cells = CHUNK_CELLS / step;
+    const side = cells + 1;
+    const ring = cells < CHUNK_CELLS ? edgeRing(cells) : [];
+    const total = side * side + ring.length;
+    const positions = new Float32Array(total * 3);
+    const chunkNormals = new Float32Array(total * 3);
+    const chunkSplat = new Uint8Array(total * 4);
+    const chunkExtra = new Uint8Array(total * 3);
+    const copy = (src: number, dst: number, gx: number, gz: number, drop: number) => {
+      positions[dst * 3] = originX + gx * cellSize - px;
+      positions[dst * 3 + 1] = heights[src]! - drop;
+      positions[dst * 3 + 2] = originZ + gz * cellSize - pz;
+      chunkNormals.set(normals.subarray(src * 3, src * 3 + 3), dst * 3);
+      chunkSplat.set(splat.subarray(src * 4, src * 4 + 4), dst * 4);
+      chunkExtra.set(extra.subarray(src * 3, src * 3 + 3), dst * 3);
+    };
+    const gridAt = (x: number, z: number) => {
+      const gx = Math.min(cx + x * step, n - 1);
+      const gz = Math.min(cz + z * step, n - 1);
+      return { gx, gz, src: gz * n + gx };
+    };
+    for (let z = 0; z < side; z++) {
+      for (let x = 0; x < side; x++) {
+        const { gx, gz, src } = gridAt(x, z);
+        copy(src, z * side + x, gx, gz, 0);
+      }
+    }
+    ring.forEach((v, k) => {
+      const { gx, gz, src } = gridAt(v % side, Math.floor(v / side));
+      copy(src, side * side + k, gx, gz, SKIRT_DEPTH);
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setIndex(gridIndex(cells));
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(chunkNormals, 3));
+    geometry.setAttribute('aSplat', new THREE.BufferAttribute(chunkSplat, 4, true));
+    geometry.setAttribute('aExtra', new THREE.BufferAttribute(chunkExtra, 3, true));
+    geometry.computeBoundingSphere();
+    geometry.computeBoundingBox();
+    return geometry;
+  };
 
   for (let cz = 0; cz < n - 1; cz += CHUNK_CELLS) {
     for (let cx = 0; cx < n - 1; cx += CHUNK_CELLS) {
-      const positions = new Float32Array(side * side * 3);
-      const chunkNormals = new Float32Array(side * side * 3);
-      const chunkSplat = new Uint8Array(side * side * 4);
-      const chunkExtra = new Uint8Array(side * side * 3);
-      for (let z = 0; z < side; z++) {
-        for (let x = 0; x < side; x++) {
-          const gx = Math.min(cx + x, n - 1);
-          const gz = Math.min(cz + z, n - 1);
-          const src = gz * n + gx;
-          const dst = z * side + x;
-          positions[dst * 3] = origin + gx * cellSize;
-          positions[dst * 3 + 1] = heights[src]!;
-          positions[dst * 3 + 2] = origin + gz * cellSize;
-          chunkNormals.set(normals.subarray(src * 3, src * 3 + 3), dst * 3);
-          chunkSplat.set(splat.subarray(src * 4, src * 4 + 4), dst * 4);
-          chunkExtra.set(extra.subarray(src * 3, src * 3 + 3), dst * 3);
-        }
+      const lod = new THREE.LOD();
+      lod.name = `terrain:${terrain.seed}:${cx / CHUNK_CELLS},${cz / CHUNK_CELLS}`;
+      const mid = Math.min(cx + CHUNK_CELLS / 2, n - 1);
+      const px = originX + mid * cellSize;
+      const pz = originZ + Math.min(cz + CHUNK_CELLS / 2, n - 1) * cellSize;
+      lod.position.set(px, 0, pz);
+      for (const level of LODS) {
+        const mesh = new THREE.Mesh(chunkGeometry(cx, cz, level.step, px, pz), material);
+        mesh.receiveShadow = true;
+        mesh.castShadow = level.step === 1;
+        lod.addLevel(mesh, level.distance, 20);
       }
-      const geometry = new THREE.BufferGeometry();
-      geometry.setIndex(indexAttr);
-      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geometry.setAttribute('normal', new THREE.BufferAttribute(chunkNormals, 3));
-      geometry.setAttribute('aSplat', new THREE.BufferAttribute(chunkSplat, 4, true));
-      geometry.setAttribute('aExtra', new THREE.BufferAttribute(chunkExtra, 3, true));
-      geometry.computeBoundingSphere();
-      geometry.computeBoundingBox();
-
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.receiveShadow = true;
-      mesh.castShadow = true;
-      mesh.name = `terrain:${cx / CHUNK_CELLS},${cz / CHUNK_CELLS}`;
-      group.add(mesh);
+      group.add(lod);
     }
   }
   return group;
+}
+
+/** Grid indices around the edge of a (cells+1)² grid, in order. */
+function edgeRing(cells: number): number[] {
+  const side = cells + 1;
+  const out: number[] = [];
+  for (let x = 0; x < cells; x++) out.push(x);
+  for (let z = 0; z < cells; z++) out.push(z * side + cells);
+  for (let x = cells; x > 0; x--) out.push(cells * side + x);
+  for (let z = cells; z > 0; z--) out.push(z * side);
+  return out;
 }
 
 function createTerrainMaterial(textures: TerrainTextures, palette: Palette): THREE.MeshStandardMaterial {

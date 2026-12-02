@@ -587,3 +587,27 @@ body {
 .hud-net[data-warn] {
   color: var(--ui-warn);
 }
+
+/* The map (M): the archipelago, centered over the view. */
+.hud-map {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  background: var(--ui-overlay);
+}
+
+.hud-map canvas {
+  width: min(86vh, 92vw);
+  height: min(86vh, 92vw);
+  border-radius: 10px;
+  box-shadow: 0 10px 40px var(--ui-overlay);
+}
+
+.hud-map-hint {
+  margin: 0;
+  color: var(--ui-textMuted);
+  font-size: 13px;
+}

@@ -49,7 +49,8 @@ export interface TrailPoint {
 export interface Trail {
   /** Points about 1 m apart; the first point is the trail's start. */
   points: TrailPoint[];
-  kind: 'main' | 'trailhead' | 'peak';
+  /** main/trailhead start on a beach; peak and site trails branch off the network. */
+  kind: 'main' | 'trailhead' | 'peak' | 'site';
 }
 
 export interface TrailNetwork {
@@ -72,7 +73,14 @@ interface Grid {
 /** Trails stay above the surf line. */
 const MIN_TRAIL_HEIGHT = 0.8;
 
-export function planTrails(heightAt: HeightAt, size: number, seed: number, p: TrailParams): TrailNetwork {
+export function planTrails(
+  heightAt: HeightAt,
+  size: number,
+  seed: number,
+  p: TrailParams,
+  /** Escape sites that get a branch trail from the network (local frame). */
+  destinations: readonly { x: number; z: number }[] = [],
+): TrailNetwork {
   const n = Math.floor(size / p.gridSpacing) + 1;
   const origin = -size / 2;
   const h = new Float32Array(n * n);
@@ -125,12 +133,45 @@ export function planTrails(heightAt: HeightAt, size: number, seed: number, p: Tr
     if (path) addTrail(path, 'peak', 'start');
   }
 
+  // Branches out to the escape sites (cliff top, canopy clearing, lagoon shore).
+  for (const d of destinations) {
+    const target = nearestConnected(grid, connected, d);
+    if (target === null || onNetwork[target]) continue;
+    const path = shortestPath(grid, networkNodes(onNetwork), target, p, onNetwork);
+    if (path) addTrail(path, 'site', 'start');
+  }
+
   return {
     trails,
-    trailheads: trails.filter((t) => t.kind !== 'peak').map((t) => t.points[0]!),
+    trailheads: trails.filter((t) => t.kind === 'main' || t.kind === 'trailhead').map((t) => t.points[0]!),
     summit: { x: s.x, y: summitH, z: s.z },
     peaks: peaks.map((i) => ({ ...world(i), y: h[i]! })),
   };
+}
+
+/** Grid node nearest to a point that is reachable land, searching outward a little. */
+function nearestConnected(grid: Grid, connected: Uint8Array, at: { x: number; z: number }): number | null {
+  const { n, spacing, origin } = grid;
+  const cx = Math.round((at.x - origin) / spacing);
+  const cz = Math.round((at.z - origin) / spacing);
+  let best: number | null = null;
+  let bestD = Infinity;
+  const reach = 6;
+  for (let dz = -reach; dz <= reach; dz++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      const ix = cx + dx;
+      const iz = cz + dz;
+      if (ix < 1 || iz < 1 || ix >= n - 1 || iz >= n - 1) continue;
+      const i = iz * n + ix;
+      if (!connected[i]) continue;
+      const d = dx * dx + dz * dz;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+  }
+  return best;
 }
 
 function networkNodes(onNetwork: Uint8Array): number[] {

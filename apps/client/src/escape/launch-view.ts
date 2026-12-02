@@ -18,7 +18,7 @@ const CAMERA_LOCAL = new THREE.Vector3(7, 1.7, 9.5);
  * rolls off the pad, and the rocket climbs out. Purely visual: the sim
  * decides when the countdown ends.
  */
-export function createLaunchView(scene: THREE.Scene, site: StationSite, terrain: Terrain, palette: Palette) {
+export function createLaunchView(scene: THREE.Scene, site: StationSite, terrain: Pick<Terrain, 'heightAt'>, palette: Palette) {
   const s = palette.station;
 
   // Flame: two open cones hanging from the nozzle, additive.

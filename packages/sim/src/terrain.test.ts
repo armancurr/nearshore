@@ -41,8 +41,8 @@ describe('generateIsland', () => {
   it('heightAt matches grid vertices and interpolates between them', () => {
     const ix = 100;
     const iz = 140;
-    const x = island.origin + ix * island.cellSize;
-    const z = island.origin + iz * island.cellSize;
+    const x = island.originX + ix * island.cellSize;
+    const z = island.originZ + iz * island.cellSize;
     expect(island.heightAt(x, z)).toBeCloseTo(island.heights[iz * res + ix]!, 4);
     const mid = island.heightAt(x + island.cellSize / 2, z);
     const a = island.heights[iz * res + ix]!;

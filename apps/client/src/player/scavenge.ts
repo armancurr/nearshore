@@ -23,7 +23,9 @@ import type { WorldItemsView } from '../world/world-items.ts';
 const LOOSE_ITEM_COUNT = 80;
 
 export interface ScavengeDeps {
-  terrain: Terrain;
+  /** Islands to scatter loose items on (until Phase 8's crates and loot spots). */
+  islands: readonly Terrain[];
+  ground: { heightAt(x: number, z: number): number };
   items: readonly ItemDef[];
   view: WorldItemsView;
   viewmodel: Viewmodel;
@@ -42,7 +44,7 @@ export interface ScavengeFrame {
  * this wires them to input, rendering and the HUD. Single player for now;
  * Phase 4 moves the decisions to the server.
  */
-export function createScavenging({ terrain, items, view, viewmodel, hud, icons }: ScavengeDeps) {
+export function createScavenging({ islands, ground, items, view, viewmodel, hud, icons }: ScavengeDeps) {
   const defs = new Map(items.map((d) => [d.id, d]));
   const def = (id: string) => {
     const d = defs.get(id);
@@ -75,13 +77,16 @@ export function createScavenging({ terrain, items, view, viewmodel, hud, icons }
     });
   };
 
-  for (const item of scatterLooseItems(terrain, {
-    pool: items.map((d) => ({ item: d.id, weight: 1 })),
-    count: LOOSE_ITEM_COUNT,
-    trailOffset: [0.9, 2.2],
-    firstUid: nextUid,
-  })) {
-    place(item);
+  for (const terrain of islands) {
+    for (const item of scatterLooseItems(terrain, {
+      pool: items.map((d) => ({ item: d.id, weight: 1 })),
+      // Smaller islands get fewer, in proportion to their area.
+      count: Math.round(LOOSE_ITEM_COUNT * (terrain.params.radius / 230) ** 2),
+      trailOffset: [0.9, 2.2],
+      firstUid: nextUid,
+    })) {
+      place(item);
+    }
   }
 
   /** Slot starts you can stop on: each item's first slot, and every empty slot. */
@@ -135,7 +140,7 @@ export function createScavenging({ terrain, items, view, viewmodel, hud, icons }
     if (!removed) return;
     inventory = removed.inventory;
     selected = removed.entry.slot;
-    const at = dropPosition(frame.feet, frame.yaw, terrain.heightAt);
+    const at = dropPosition(frame.feet, frame.yaw, ground.heightAt);
     place({ uid: removed.entry.uid, item: removed.entry.item, ...at, rotY: frame.yaw });
   };
 

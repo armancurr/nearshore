@@ -4,7 +4,7 @@ import { MATCH_DURATION_MS } from '@nearshore/shared';
 import {
   createMatchWorld,
   formatClock,
-  generateIsland,
+  generateArchipelago,
   CHARACTER_STEP,
   PLAYER_MOVEMENT,
   remainingFaults,
@@ -31,6 +31,7 @@ import { createScavenging } from './player/scavenge.ts';
 import { createInteraction } from './player/interact.ts';
 import { buildSummitStation } from './world/station.ts';
 import { createEscape } from './escape/escape.ts';
+import { createMap } from './hud/map.ts';
 import { createLaunchView } from './escape/launch-view.ts';
 
 /** Fixed movement step (the render loop interpolates between steps); one input each. */
@@ -91,11 +92,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   }
   const seed = net ? net.first.seed : options.seed;
 
-  hud.setLoading('Generating island…');
-  const terrain = generateIsland(seed);
-  const set = content.vegetationSets.find((s) => s.id === 'jungle');
-  if (!set) throw new Error('vegetation set "jungle" missing from content');
-  const world = createMatchWorld(terrain, set.layers);
+  hud.setLoading('Generating islands…');
+  const archipelago = generateArchipelago(seed);
+  const world = createMatchWorld(archipelago, content.vegetationSets);
+  const mainIsland = archipelago.islands[0]!.terrain;
   const spawn = spawnFor(world.spawns, seed, net?.seat ?? 0);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -110,7 +110,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1500);
 
   const sky = createSky(scene, palette);
-  const water = createWater(terrain, palette);
+  const water = createWater(archipelago, palette);
   scene.add(water.mesh);
 
   hud.setLoading('Loading terrain and vegetation…');
@@ -120,17 +120,23 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     loadNatureModels(ROCKS_URL),
     loadItemModels(content.items, palette),
   ]);
-  scene.add(createTerrainMesh(terrain, terrainTextures, palette));
+  for (const island of archipelago.islands) scene.add(createTerrainMesh(island.terrain, terrainTextures, palette));
 
   const models = new Map([...natureModels, ...rockModels, ...createGrassModels(palette)]);
-  const summit = terrain.sites.summit;
-  const vegetation = buildVegetation(terrain, set, models, palette, { clearings: world.clearings });
-  scene.add(vegetation.group);
+  const summit = mainIsland.sites.summit;
+  const vegetation = archipelago.islands.map((island) => {
+    const set = content.vegetationSets.find((s) => s.id === island.vegetation);
+    if (!set) throw new Error(`vegetation set "${island.vegetation}" missing from content`);
+    const v = buildVegetation(island.terrain, set, models, palette, { clearings: world.clearings });
+    scene.add(v.group);
+    return v;
+  });
+  const plantCount = vegetation.reduce((n, v) => n + v.instanceCount, 0);
   const avatars = createAvatars(palette);
   scene.add(avatars.group);
 
   const icons = renderItemIcons(itemModels, content.items, palette);
-  const worldItems = createWorldItemsView(terrain, itemModels);
+  const worldItems = createWorldItemsView(archipelago, itemModels);
   scene.add(worldItems.group);
   const station = buildSummitStation(world.station, palette, itemModels);
   scene.add(station.group);
@@ -138,7 +144,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   if (!escapeDef) throw new Error('escape "summit_space_station" missing from content');
   const viewmodel = createViewmodel(itemModels);
   const scavenging = createScavenging({
-    terrain,
+    islands: archipelago.islands.map((i) => i.terrain),
+    ground: archipelago,
     items: content.items,
     view: worldItems,
     viewmodel,
@@ -155,8 +162,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     matchSeed: seed,
     padRadius: summit.radius,
   });
-  const launchView = createLaunchView(scene, station, terrain, palette);
+  const launchView = createLaunchView(scene, station, archipelago, palette);
   const interaction = createInteraction(hud);
+  const map = createMap(archipelago, palette);
+  map.setMarkers([{ x: summit.x, z: summit.z, label: escapeDef.name, kind: 'site' }]);
 
   // Spawn on a beach trailhead, facing up the trail (online: wherever the server has us).
   const player = new PlayerController(world.collision, spawn, spawn.yaw);
@@ -196,11 +205,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     // Dev console helpers: nearshore.teleport(x, z), nearshore.setMinute(12), …
     Object.assign(window, {
       nearshore: {
-        terrain,
+        archipelago,
+        terrain: mainIsland,
         player,
         scene,
         teleport: (x: number, z: number, yaw = player.yaw, pitch = 0) => {
-          player.teleport({ x, y: terrain.heightAt(x, z), z });
+          player.teleport({ x, y: Math.max(archipelago.heightAt(x, z), 0), z });
           player.yaw = yaw;
           player.pitch = pitch;
         },
@@ -224,6 +234,17 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         },
         /** Repair/boarding spots of the station, in world space. */
         spots: () => Object.fromEntries(station.spots),
+        /** Island names and middles; nearshore.toIsland(2) lands on island 2's first trailhead. */
+        islands: () => archipelago.islands.map((i) => ({ name: i.name, ...i.terrain.center, sites: i.terrain.sites })),
+        toIsland: (index: number) => {
+          const t = archipelago.islands[index]?.terrain;
+          const head = t?.trails.trailheads[0];
+          if (head) player.teleport({ x: head.x, y: t.heightAt(head.x, head.z), z: head.z });
+        },
+        /** Park the camera at `from` looking at `to` ({x,y,z}); nearshore.camera() returns to the player. */
+        camera: (from?: { x: number; y: number; z: number }, to?: { x: number; y: number; z: number }) => {
+          devCamera = from && to ? { from: new THREE.Vector3(from.x, from.y, from.z), to: new THREE.Vector3(to.x, to.y, to.z) } : null;
+        },
         /** Teleport to the summit station's pad. */
         toStation: () => {
           player.teleport({ x: summit.x, y: summit.y, z: summit.z });
@@ -240,6 +261,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const zero = { x: 0, y: 0 };
   /** Real seconds since liftoff, for the climb before the win screen. */
   let sinceLiftoff = 0;
+  /** Dev: a fixed camera (nearshore.camera(from, to)); null follows the player. */
+  let devCamera: { from: THREE.Vector3; to: THREE.Vector3 } | null = null;
 
   const finish = (outcome: MatchOutcome) => {
     ended = outcome;
@@ -289,6 +312,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     input.poll();
     if (input.pressed('pause')) input.release();
     if (input.pressed('debugOverlay')) hud.toggleDebug();
+    if (input.pressed('map') && !ended) map.setOpen(!map.open);
     if (net) timeScaleIndex = 0;
     else if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
     if (!net && input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
@@ -320,6 +344,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       player.renderPosition(accumulator / STEP, dt, feet);
       camera.position.set(feet.x, feet.y + PLAYER_MOVEMENT.eyeHeight, feet.z);
       camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+      if (devCamera) {
+        camera.position.copy(devCamera.from);
+        camera.lookAt(devCamera.to);
+      }
     }
 
     // The match clock stops when it's decided.
@@ -344,7 +372,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const skyState = skyStateAt(elapsedMs);
     sky.update(skyState, camera, feet, now / 1000);
     water.update(camera, sky.lighting, now / 1000);
-    vegetation.update(camera.position, now / 1000);
+    for (const v of vegetation) v.update(camera.position, now / 1000);
     worldItems.update(camera.position);
     if (net) avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS));
 
@@ -366,6 +394,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     renderer.render(scene, camera);
     if (!aboard) viewmodel.render(renderer);
     hud.setClock(elapsedMs, timeScale);
+    map.update(feet.x, feet.z, player.yaw);
 
     if (hud.debugVisible) {
       const info = renderer.info.render;
@@ -374,7 +403,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           `${fps.toFixed(0)} fps · ${info.calls} calls · ${(info.triangles / 1e6).toFixed(2)}M tris`,
           `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · ${player.mode}${player.grounded || player.mode === 'swim' ? '' : ' (air)'} · ${player.speed.toFixed(1)} m/s`,
           `hour ${skyState.hour.toFixed(2)} · daylight ${skyState.daylight.toFixed(2)} · collapse ${skyState.collapse.toFixed(2)}`,
-          `seed ${seed} · ${vegetation.instanceCount} plants · ${world.collision.shapeCount} solids`,
+          `seed ${seed} · ${archipelago.islandAt(feet.x, feet.z)?.name ?? 'open sea'} · ${plantCount} plants · ${world.collision.shapeCount} solids`,
           net
             ? `online seat ${net.seat} · rtt ${net.session.rtt.toFixed(0)} ms · ${net.pendingInputs} unacked · ${avatars.count} others`
             : 'solo',
