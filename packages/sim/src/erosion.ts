@@ -35,16 +35,16 @@ export interface ErosionParams {
 }
 
 export const DEFAULT_EROSION: ErosionParams = {
-  droplets: 60_000,
+  droplets: 40_000,
   lifetime: 40,
   inertia: 0.08,
-  capacity: 3.5,
+  capacity: 3,
   minCapacity: 0.01,
-  erodeRate: 0.2,
+  erodeRate: 0.15,
   depositRate: 0.3,
   evaporation: 0.02,
   gravity: 6,
-  radius: 3,
+  radius: 4,
   minStartHeight: 1,
   seaHeight: 0,
 };
@@ -154,4 +154,86 @@ function createBrush(radius: number): { dx: Int8Array; dz: Int8Array; w: Float32
     }
   }
   return { dx: Int8Array.from(dx), dz: Int8Array.from(dz), w: Float32Array.from(w, (v) => v / total) };
+}
+
+export interface ThermalParams {
+  /** Steepest slope loose material holds at, in degrees. */
+  talusDeg: number;
+  iterations: number;
+  /** Fraction of the excess moved per iteration (0..0.5). */
+  rate: number;
+}
+
+export const DEFAULT_THERMAL: ThermalParams = {
+  talusDeg: 34,
+  iterations: 40,
+  rate: 0.5,
+};
+
+/**
+ * Thermal erosion: wherever ground is steeper than the talus angle, material
+ * slides down to the lower neighbors until the slope settles. Turns spires and
+ * knife-edge ridges into rounded crests and scree slopes. Jacobi-style (all
+ * moves computed from the previous iteration), so the result doesn't depend
+ * on traversal order. Modifies `heights` in place.
+ */
+export function thermalErode(heights: Float32Array, res: number, cellSize: number, p: ThermalParams): void {
+  const talus = Math.tan((p.talusDeg * Math.PI) / 180) * cellSize;
+  // 8 neighbors: index offset and the max stable drop to each.
+  const off = Int32Array.from([1, -1, res, -res, res + 1, res - 1, -res + 1, -res - 1]);
+  const limit = Float64Array.from([1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2], (d) => d * talus);
+  const delta = new Float32Array(heights.length);
+  const excess = new Float64Array(8);
+
+  for (let it = 0; it < p.iterations; it++) {
+    delta.fill(0);
+    let moved = false;
+    for (let iz = 1; iz < res - 1; iz++) {
+      for (let ix = 1; ix < res - 1; ix++) {
+        const i = iz * res + ix;
+        const h = heights[i]!;
+        let total = 0;
+        let maxExcess = 0;
+        for (let k = 0; k < 8; k++) {
+          const e = h - heights[i + off[k]!]! - limit[k]!;
+          if (e > 0) {
+            excess[k] = e;
+            total += e;
+            if (e > maxExcess) maxExcess = e;
+          } else {
+            excess[k] = 0;
+          }
+        }
+        if (total === 0) continue;
+        moved = true;
+        // Move part of the steepest excess, shared in proportion to each drop.
+        const amount = maxExcess * p.rate * 0.5;
+        delta[i] = delta[i]! - amount;
+        const share = amount / total;
+        for (let k = 0; k < 8; k++) {
+          const e = excess[k]!;
+          if (e > 0) delta[i + off[k]!] = delta[i + off[k]!]! + share * e;
+        }
+      }
+    }
+    if (!moved) break;
+    for (let i = 0; i < heights.length; i++) heights[i] = heights[i]! + delta[i]!;
+  }
+}
+
+/** One 3×3 box-blur pass, weighted by `mask` per cell (0 = keep, 1 = fully blurred). */
+export function blurPass(heights: Float32Array, res: number, mask: (i: number) => number): void {
+  const src = heights.slice();
+  for (let iz = 1; iz < res - 1; iz++) {
+    for (let ix = 1; ix < res - 1; ix++) {
+      const i = iz * res + ix;
+      const w = mask(i);
+      if (w <= 0) continue;
+      let sum = 0;
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) sum += src[i + dz * res + dx]!;
+      }
+      heights[i] = src[i]! + (sum / 9 - src[i]!) * w;
+    }
+  }
 }

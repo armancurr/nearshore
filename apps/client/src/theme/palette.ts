@@ -56,6 +56,14 @@ export interface Palette {
     rock: string;
     mushroom: string;
   };
+  /** Procedural grass blades: root → tip gradient, plus a dry variant. */
+  grass: {
+    root: string;
+    mid: string;
+    tip: string;
+    dryRoot: string;
+    dryTip: string;
+  };
   /** Ending-world accents: ash, embers, cracked-ground glow. */
   ash: string;
   ember: string;
@@ -152,6 +160,13 @@ export const palette: Palette = {
     bark: '#ffffff',
     rock: '#ffffff',
     mushroom: '#ffffff',
+  },
+  grass: {
+    root: '#34451c',
+    mid: '#5c7c2a',
+    tip: '#a6bc5c',
+    dryRoot: '#5a5430',
+    dryTip: '#c4b474',
   },
   ash: '#8d8680',
   ember: '#ff6a2b',

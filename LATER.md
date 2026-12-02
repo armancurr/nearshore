@@ -14,6 +14,7 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Free tier of the nature kit lacks palms/tropical plants; check the Pro tier or other CC0 packs for a more tropical jungle.
 - Terrain textures as KTX2/Basis array textures (today 5 MB of WebP, ~56 MB of GPU memory decoded) and served from R2.
 - Terrain LOD: lower-resolution chunks in the distance (today 820k terrain triangles, culled per 64 m chunk).
-- Realistic vegetation to match the terrain: the stylized grass clumps and faceted boulders stand out next to the photo ground; look for CC0 realistic grass cards, ferns and rocks.
+- Realistic vegetation to match the terrain: grass is now procedural blades, but trees, bushes, flowers and faceted boulders are still the stylized nature kit; look for CC0 realistic trees, ferns and rocks.
+- Final world colors: the user will send a palette to apply in unorthodox ways ("out of this world"); terrain tints, grass gradient, sky and fog all already come from `palette.ts`.
 - Trail details: wooden steps or signposts at trailheads and junctions, ruts and puddles, trail-side rocks.
 - Distant-terrain look: macro color texture or satellite-style albedo so the island reads well from the summit and from boats.

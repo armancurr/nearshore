@@ -1,5 +1,5 @@
 import { createRng } from './rng.ts';
-import { createNoise2D, deriveSeed, fbm, lerp } from './noise.ts';
+import { createNoise2D, deriveSeed, fbm, lerp, smoothstep } from './noise.ts';
 import type { Terrain } from './terrain.ts';
 
 /**
@@ -26,6 +26,13 @@ export interface ScatterLayer {
   readonly sink: number;
   /** Keep instances at least this far from a trail centerline, in meters. */
   readonly trailClearance: number;
+  /**
+   * 0 = spread evenly; 1 = grow in drifts and groves with bare gaps between
+   * (density is modulated by a per-layer noise field).
+   */
+  readonly clumping?: number | undefined;
+  /** Typical size of a drift or grove, in meters. */
+  readonly patchScale?: number | undefined;
 }
 
 export interface Placement {
@@ -59,6 +66,9 @@ export function scatterLayer(terrain: Terrain, layer: ScatterLayer, layerIndex: 
   const cells = Math.floor(terrain.params.size / cell);
   const [minH, maxH] = layer.height;
   const pickModel = createPicker(layer.models.length, layer.weights);
+  const clumping = layer.clumping ?? 0;
+  const patchScale = layer.patchScale ?? 20;
+  const patchNoise = clumping > 0 ? createNoise2D(deriveSeed(terrain.seed, 300 + layerIndex)) : null;
 
   for (let cz = 0; cz < cells; cz++) {
     for (let cx = 0; cx < cells; cx++) {
@@ -77,14 +87,19 @@ export function scatterLayer(terrain: Terrain, layer: ScatterLayer, layerIndex: 
       if (terrain.slopeAt(x, z) > layer.maxSlopeDeg) continue;
       if (layer.trailClearance > 0 && terrain.trailDistanceAt(x, z) < layer.trailClearance) continue;
 
+      let p = 1;
       if (layer.habitat !== 'any') {
         const f = forest(x, z);
         // Soft edge: probability ramps across ±0.08 of the threshold.
         const t = (f - FOREST_THRESHOLD) / 0.08;
         const inForest = Math.min(1, Math.max(0, 0.5 + t * 0.5));
-        const p = layer.habitat === 'forest' ? inForest : 1 - inForest;
-        if (keep >= p) continue;
+        p = layer.habitat === 'forest' ? inForest : 1 - inForest;
       }
+      if (patchNoise) {
+        const f = fbm(patchNoise, x / patchScale, z / patchScale, 2) * 0.5 + 0.5;
+        p *= lerp(1, smoothstep(0.32, 0.68, f), clumping);
+      }
+      if (keep >= p) continue;
 
       out.push({
         model: pickModel(pick),

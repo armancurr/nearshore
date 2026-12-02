@@ -29,6 +29,7 @@ const TREATMENT: Record<VegetationCategory, Treatment> = {
   rock: { drawDistance: 240, shadowDistance: 60, wind: 0 },
   bush: { drawDistance: 110, shadowDistance: 35, wind: 0.02 },
   ground: { drawDistance: 55, shadowDistance: 0, wind: 0.05 },
+  grass: { drawDistance: 48, shadowDistance: 0, wind: 0.35 },
 };
 
 /** Re-stream instances after the camera moves this far. */
@@ -39,9 +40,11 @@ const SHADOW_ONLY_LAYER = 1;
 
 export const NATURE_URL = `${import.meta.env.BASE_URL}assets/nature/nature.glb`;
 
-interface ModelPart {
+export interface ModelPart {
   geometry: THREE.BufferGeometry;
   material: THREE.MeshStandardMaterial;
+  /** Vertex colors are real albedo (procedural models), not the pack's shader masks. */
+  keepVertexColors?: boolean;
 }
 
 export type NatureModels = Map<string, ModelPart[]>;
@@ -117,15 +120,18 @@ export function buildVegetation(
   const materials = new Map<string, THREE.MeshStandardMaterial>();
   const clearings = options.clearings ?? [];
 
-  const materialFor = (source: THREE.MeshStandardMaterial, category: VegetationCategory) => {
+  const materialFor = (part: ModelPart, category: VegetationCategory) => {
+    const source = part.material;
     const key = `${source.uuid}|${category}`;
     let mat = materials.get(key);
     if (!mat) {
       mat = source.clone();
-      // The pack's COLOR_0 holds masks for its own engine shaders (wind, AO),
-      // not albedo; multiplying it in turns some foliage red.
-      mat.vertexColors = false;
-      mat.color.set(tintFor(source.name, palette));
+      if (!part.keepVertexColors) {
+        // The pack's COLOR_0 holds masks for its own engine shaders (wind, AO),
+        // not albedo; multiplying it in turns some foliage red.
+        mat.vertexColors = false;
+        mat.color.set(tintFor(source.name, palette));
+      }
       applyTreatment(mat, TREATMENT[category], time);
       materials.set(key, mat);
     }
@@ -171,7 +177,7 @@ export function buildVegetation(
       });
 
       for (const part of parts) {
-        const material = materialFor(part.material, layer.category);
+        const material = materialFor(part, layer.category);
         const mesh = new THREE.InstancedMesh(part.geometry, material, mine.length);
         mesh.count = 0;
         mesh.frustumCulled = false;

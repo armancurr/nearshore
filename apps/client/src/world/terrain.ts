@@ -118,6 +118,7 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
   const h = (ix: number, iz: number) =>
     heights[Math.min(n - 1, Math.max(0, iz)) * n + Math.min(n - 1, Math.max(0, ix))]!;
   const { halfWidth } = terrain.params.trails;
+  const summitY = terrain.trails.summit.y;
 
   for (let iz = 0; iz < n; iz++) {
     for (let ix = 0; ix < n; ix++) {
@@ -135,9 +136,10 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
       const slopeDeg = (Math.acos(1 / len) * 180) / Math.PI;
 
       const edge = fbm(edgeNoise, x / 14, z / 14, 3);
+      // Bare rock on the steepest flanks and in patches near the summit.
       const rock = Math.max(
-        smoothstep(32, 44, slopeDeg + edge * 7),
-        smoothstep(74, 88, y + edge * 6) * 0.8,
+        smoothstep(29, 38, slopeDeg + edge * 7),
+        smoothstep(summitY - 10, summitY + 2, y + edge * 8) * 0.6,
       );
       const sand = smoothstep(2.7, 1.5, y + edge * 0.8);
       const forestFloor = smoothstep(FOREST_THRESHOLD - 0.1, FOREST_THRESHOLD + 0.06, forest(x, z) + edge * 0.05);
@@ -309,9 +311,11 @@ TerrainSample terrainPlanar(float layer, float tile, vec3 pos, vec3 dpx, vec3 dp
   return s;
 }
 
-// Triplanar projection for cliffs, so rock doesn't smear on steep faces.
-TerrainSample terrainTriplanar(float layer, float tile, vec3 pos, vec3 dpx, vec3 dpy, vec3 N) {
-  vec3 bw = pow(abs(N), vec3(4.0));
+// Triplanar projection for cliffs, so rock doesn't smear on steep faces. The
+// projection weights come from the true triangle normal G (smoothed vertex
+// normals can lie about steep faces and stretch the texture into streaks).
+TerrainSample terrainTriplanar(float layer, float tile, vec3 pos, vec3 dpx, vec3 dpy, vec3 N, vec3 G) {
+  vec3 bw = pow(abs(G), vec3(6.0));
   bw /= bw.x + bw.y + bw.z;
   vec3 p = pos / tile;
   vec3 gx = dpx / tile;
@@ -341,6 +345,8 @@ vec3 tPos = vTerrainPos;
 vec3 tN = normalize(vTerrainNormal);
 vec3 dpx = dFdx(tPos);
 vec3 dpy = dFdy(tPos);
+vec3 gN = normalize(cross(dpx, dpy));
+gN *= sign(dot(gN, tN));
 float trail = vExtra.x;
 float variation = vExtra.y * 2.0 - 1.0;
 float cavity = vExtra.z * 2.0 - 1.0;
@@ -358,7 +364,7 @@ for (int i = 0; i < 5; i++) ts[i] = TerrainSample(vec3(0.0), tN, 0.0);
 if (w[0] > 0.004) ts[0] = terrainPlanar(0.0, uTerrainTile[0], tPos, dpx, dpy, tN, farMix);
 if (w[1] > 0.004) ts[1] = terrainPlanar(1.0, uTerrainTile[1], tPos, dpx, dpy, tN, farMix);
 if (w[2] > 0.004) ts[2] = terrainPlanar(2.0, uTerrainTile[2], tPos, dpx, dpy, tN, farMix);
-if (w[3] > 0.004) ts[3] = terrainTriplanar(3.0, uTerrainTile[3], tPos, dpx, dpy, tN);
+if (w[3] > 0.004) ts[3] = terrainTriplanar(3.0, uTerrainTile[3], tPos, dpx, dpy, tN, gN);
 if (w[4] > 0.004) ts[4] = terrainPlanar(4.0, uTerrainTile[4], tPos, dpx, dpy, tN, farMix * 0.5);
 
 // Height-based blend: the taller texel wins near a transition.

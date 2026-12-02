@@ -62,4 +62,26 @@ describe('scatterLayer', () => {
     expect(nearTrail(cleared, 3)).toBe(0);
     expect(cleared.length).toBeGreaterThan(placements.length * 0.8);
   });
+
+  it('grows clumped layers in drifts with bare gaps', () => {
+    const flat = { ...trees, habitat: 'any' as const, maxSlopeDeg: 90, height: [-100, 200] as [number, number] };
+    const even = scatterLayer(island, flat, 0);
+    const clumped = scatterLayer(island, { ...flat, clumping: 1, patchScale: 40 }, 0);
+    expect(scatterLayer(island, { ...flat, clumping: 1, patchScale: 40 }, 0)).toEqual(clumped);
+    expect(clumped.length).toBeLessThan(even.length);
+    // Instances per 30 m cell (empty cells included): clumping makes counts uneven.
+    const spread = (ps: typeof placements) => {
+      const counts = new Map<string, number>();
+      for (const p of even) counts.set(`${Math.floor(p.x / 30)},${Math.floor(p.z / 30)}`, 0);
+      for (const p of ps) {
+        const key = `${Math.floor(p.x / 30)},${Math.floor(p.z / 30)}`;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      const values = [...counts.values()];
+      const mean = values.reduce((a, b) => a + b, 0) / values.length;
+      const variance = values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length;
+      return Math.sqrt(variance) / mean;
+    };
+    expect(spread(clumped)).toBeGreaterThan(spread(even) * 2);
+  });
 });

@@ -29,7 +29,7 @@ export type ItemDef = z.infer<typeof ItemDef>;
  * `category` picks the shared rendering treatment (draw distance, shadows,
  * wind), so islands differ in species, not in look.
  */
-export const VegetationCategory = z.enum(['tree', 'rock', 'bush', 'ground']);
+export const VegetationCategory = z.enum(['tree', 'rock', 'bush', 'ground', 'grass']);
 export type VegetationCategory = z.infer<typeof VegetationCategory>;
 
 const Range = z
@@ -44,7 +44,7 @@ export const VegetationLayerDef = z.object({
   /** Relative pick weight per model (same length as `models`); equal if omitted. */
   weights: z.array(z.number().positive()).optional(),
   /** Instances per 100 m² where the rules allow it. */
-  density: z.number().positive().max(50),
+  density: z.number().positive().max(200),
   /** Allowed terrain height range, in meters above sea level. */
   height: Range,
   maxSlopeDeg: z.number().min(0).max(90),
@@ -54,6 +54,10 @@ export const VegetationLayerDef = z.object({
   sink: z.number().min(0).default(0.1),
   /** Keep instances this far from trail centerlines, in meters (0 = may grow on trails). */
   trailClearance: z.number().min(0).max(12).default(2.5),
+  /** 0 = spread evenly, 1 = grow in drifts and groves with bare gaps between. */
+  clumping: z.number().min(0).max(1).default(0),
+  /** Typical size of a drift or grove, in meters. */
+  patchScale: z.number().positive().default(20),
   /** Solid trunk/body players collide with; scaled with the instance. Omit to walk through. */
   collider: z.object({ radius: z.number().positive(), height: z.number().positive() }).optional(),
 }).refine((l) => !l.weights || l.weights.length === l.models.length, {

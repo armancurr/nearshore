@@ -1,6 +1,14 @@
 import { createRng } from './rng.ts';
 import { clamp, createNoise2D, deriveSeed, fbm, lerp, smoothstep } from './noise.ts';
-import { DEFAULT_EROSION, erode, type ErosionParams } from './erosion.ts';
+import {
+  DEFAULT_EROSION,
+  DEFAULT_THERMAL,
+  blurPass,
+  erode,
+  thermalErode,
+  type ErosionParams,
+  type ThermalParams,
+} from './erosion.ts';
 import { carveTrails, DEFAULT_TRAILS, planTrails, type TrailNetwork, type TrailParams } from './trails.ts';
 
 /**
@@ -8,8 +16,9 @@ import { carveTrails, DEFAULT_TRAILS, planTrails, type TrailNetwork, type TrailP
  * deterministic: the server uses the same heights for movement validation, the
  * client for rendering and Rapier collision.
  *
- * Pipeline: noise shape on a coarse grid → hydraulic erosion → bicubic
- * upsample to the final grid plus fine detail → trails planned and cut in.
+ * Pipeline: noise shape on a coarse grid → hydraulic erosion (gullies) →
+ * thermal erosion (no slope steeper than the talus angle) → bicubic upsample
+ * to the final grid plus fine detail → trails planned and cut in.
  */
 
 export const SEA_LEVEL = 0;
@@ -36,6 +45,7 @@ export interface IslandParams {
   /** Amplitude of the fine surface detail added after upsampling, in meters. */
   detail: number;
   erosion: ErosionParams;
+  thermal: ThermalParams;
   trails: TrailParams;
 }
 
@@ -46,11 +56,12 @@ export const DEFAULT_ISLAND: IslandParams = {
   radius: 230,
   coastWarp: 0.35,
   baseHeight: 3,
-  hillHeight: 24,
-  peakHeight: 78,
+  hillHeight: 16,
+  peakHeight: 58,
   seabedDepth: 14,
-  detail: 0.35,
+  detail: 0.12,
   erosion: DEFAULT_EROSION,
+  thermal: DEFAULT_THERMAL,
   trails: DEFAULT_TRAILS,
 };
 
@@ -124,6 +135,9 @@ export function generateIsland(seed: number, params: IslandParams = DEFAULT_ISLA
     if (before > 0.5) h = Math.max(h, Math.min(before, 0.6));
     shape[i] = h;
   }
+  thermalErode(shape, shapeRes, shapeCell, params.thermal);
+  // Wash out droplet speckle on land; keeps ridges rounded rather than crinkled.
+  blurPass(shape, shapeRes, (i) => smoothstep(1, 4, uneroded[i]!) * 0.6);
 
   // 2. Bicubic upsample to the final grid, plus fine detail on land.
   const detailNoise = createNoise2D(deriveSeed(seed, 7));
@@ -135,7 +149,7 @@ export function generateIsland(seed: number, params: IslandParams = DEFAULT_ISLA
       const x = origin + ix * cellSize;
       const z = origin + iz * cellSize;
       const land = smoothstep(-1, 2, h);
-      h += fbm(detailNoise, x / 9, z / 9, 3) * params.detail * land;
+      h += fbm(detailNoise, x / 12, z / 12, 3) * params.detail * land;
       heights[iz * res + ix] = h;
     }
   }
@@ -204,7 +218,7 @@ function islandShape(
   const peakDist = rng.next() * radius * 0.3;
   const peakX = Math.cos(peakAngle) * peakDist;
   const peakZ = Math.sin(peakAngle) * peakDist;
-  const peakRadius = radius * 0.5;
+  const peakRadius = radius * 0.8;
 
   const heights = new Float32Array(res * res);
   for (let iz = 0; iz < res; iz++) {
@@ -218,14 +232,16 @@ function islandShape(
       // Domain warp so hills and ridges don't line up on the noise lattice.
       const wx = x + fbm(warpNoise, x / 120, z / 120, 2) * 30;
       const wz = z + fbm(warpNoise, x / 120 + 31.7, z / 120 - 12.3, 2) * 30;
-      const hills = fbm(hillNoise, wx / 110, wz / 110, 5) * 0.5 + 0.5;
-      const ridged = 1 - Math.abs(fbm(ridgeNoise, wx / 60, wz / 60, 5));
+      // Low gain: each fbm octave adds as much slope as the first, so few and soft.
+      const hills = fbm(hillNoise, wx / 150, wz / 150, 3, 2, 0.35) * 0.5 + 0.5;
+      // Soft ridges: few octaves, squared, so crests stay rounded.
+      const ridged = 1 - Math.abs(fbm(ridgeNoise, wx / 110, wz / 110, 3, 2, 0.4));
       const dp = Math.hypot(x - peakX, z - peakZ) / peakRadius;
       const peak = Math.exp(-dp * dp * 2.2);
       const landHeight =
         params.baseHeight +
         hills * params.hillHeight * inland +
-        params.peakHeight * peak * (0.65 + 0.35 * ridged * ridged);
+        params.peakHeight * peak * (0.75 + 0.25 * ridged * ridged);
       heights[iz * res + ix] = lerp(-params.seabedDepth, landHeight, land);
     }
   }

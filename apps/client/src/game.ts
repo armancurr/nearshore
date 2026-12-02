@@ -9,6 +9,7 @@ import type { Hud } from './hud/hud.ts';
 import { palette } from './theme/palette.ts';
 import { createSky } from './world/sky.ts';
 import { createTerrainMesh, loadTerrainTextures } from './world/terrain.ts';
+import { createGrassModels } from './world/grass.ts';
 import { buildVegetation, loadNatureModels } from './world/vegetation.ts';
 import { createWater } from './world/water.ts';
 
@@ -66,7 +67,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
   const set = content.vegetationSets.find((s) => s.id === 'jungle');
   if (!set) throw new Error('vegetation set "jungle" missing from content');
-  const vegetation = buildVegetation(terrain, set, natureModels, palette, {
+  const models = new Map([...natureModels, ...createGrassModels(palette)]);
+  const vegetation = buildVegetation(terrain, set, models, palette, {
     clearings: [{ x: spawn.x, z: spawn.z, radius: 3 }],
   });
   scene.add(vegetation.group);
