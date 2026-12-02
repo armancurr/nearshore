@@ -3,7 +3,7 @@ import { planMarina, type MarinaLayout } from './marina.ts';
 import { createRng } from './rng.ts';
 import { deriveSeed } from './noise.ts';
 import { scatterLayer, type ScatterLayer } from './scatter.ts';
-import { summitStationLayout, type StationLayout } from './summit-station.ts';
+import { planEscapes, siteLayout, type EscapeSiteRule, type SiteLayout } from './escape-sites.ts';
 import type { SpawnPoint, Terrain } from './terrain.ts';
 import type { Archipelago } from './archipelago.ts';
 
@@ -32,7 +32,8 @@ export interface SolidSet {
 
 export interface MatchWorld {
   readonly archipelago: Archipelago;
-  readonly station: StationLayout;
+  /** This match's escape sites (§4: a seeded subset, one per island slot). */
+  readonly sites: readonly SiteLayout[];
   /** Where vegetation doesn't grow: trailheads and the escape pads. */
   readonly clearings: readonly Clearing[];
   readonly spawns: readonly SpawnPoint[];
@@ -100,13 +101,16 @@ export function siteClearings(terrain: Terrain): Clearing[] {
   return out;
 }
 
-export function createMatchWorld(archipelago: Archipelago, sets: readonly SolidSet[]): MatchWorld {
-  const main = archipelago.islands[0]!.terrain;
-  const station = summitStationLayout(main);
+export function createMatchWorld(
+  archipelago: Archipelago,
+  sets: readonly SolidSet[],
+  escapes: readonly EscapeSiteRule[] = [],
+): MatchWorld {
+  const sites = planEscapes(archipelago, escapes, archipelago.seed).map((p) => siteLayout(p, archipelago.islands[p.island]!.terrain));
   const spawns: SpawnPoint[] = [];
   const clearings: Clearing[] = [];
   const solids: StaticCylinder[] = [];
-  const boxes: StaticBox[] = [...station.boxes];
+  const boxes: StaticBox[] = sites.flatMap((s) => s.boxes);
   const marinas: Marina[] = [];
   for (const island of archipelago.islands) {
     const layout = planMarina(island.terrain);
@@ -123,6 +127,6 @@ export function createMatchWorld(archipelago: Archipelago, sets: readonly SolidS
     clearings.push(...cleared);
     solids.push(...vegetationSolids(island.terrain, set.layers, cleared));
   }
-  const collision = createCollisionWorld(archipelago, archipelago.bound, [...solids, ...station.cylinders], boxes);
-  return { archipelago, station, clearings, spawns, marinas, collision };
+  const collision = createCollisionWorld(archipelago, archipelago.bound, [...solids, ...sites.flatMap((s) => s.cylinders)], boxes);
+  return { archipelago, sites, clearings, spawns, marinas, collision };
 }

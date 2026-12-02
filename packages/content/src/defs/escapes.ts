@@ -11,6 +11,9 @@ export const escapes: z.input<typeof EscapeDef>[] = [
     name: 'Summit Space Station',
     description: 'A one-seat ascent rocket on the highest peak, left fueled and half-ready when the colony fled.',
     site: 'summit',
+    kind: 'rocket_pad',
+    where: 'on the summit',
+    inspectHint: 'inspect the console in the control hut',
     faultCount: [3, 5],
     faults: [
       {

@@ -17,13 +17,15 @@ const layer = {
 describe('match world', () => {
   const archipelago = generateArchipelago(3);
   const sets = [{ id: 'jungle', layers: [layer] }];
-  const a = createMatchWorld(archipelago, sets);
+  const escapes = [{ id: 'summit_space_station', site: 'summit', kind: 'rocket_pad' }] as const;
+  const a = createMatchWorld(archipelago, sets, escapes);
+  const station = a.sites[0]!;
 
   it('is the same from the same seed', () => {
-    const b = createMatchWorld(archipelago, sets);
+    const b = createMatchWorld(archipelago, sets, escapes);
     expect(b.collision.shapeCount).toBe(a.collision.shapeCount);
-    expect(b.station.boxes).toEqual(a.station.boxes);
-    expect(a.collision.shapeCount).toBeGreaterThan(a.station.boxes.length + a.station.cylinders.length);
+    expect(b.sites[0]!.boxes).toEqual(station.boxes);
+    expect(a.collision.shapeCount).toBeGreaterThan(station.boxes.length + station.cylinders.length);
   });
 
   it('spawns each seat at a trailhead, deterministically, and keeps trailheads clear', () => {
@@ -38,7 +40,7 @@ describe('match world', () => {
   });
 
   it('has every station spot', () => {
-    expect(a.station.spots.map((s) => s.id).sort()).toEqual(
+    expect(station.spots.map((s) => s.id).sort()).toEqual(
       ['cable_tray', 'console', 'engine_bay', 'fuel_port', 'lift_gate', 'power_rack', 'pressure_valve', 'umbilical_winch'],
     );
   });

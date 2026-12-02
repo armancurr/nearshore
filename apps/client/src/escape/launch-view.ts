@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Terrain } from '@nearshore/sim';
 import type { Palette } from '../theme/palette.ts';
 import type { ViewLighting } from '../player/viewmodel.ts';
-import type { StationSite } from '../world/station.ts';
+import type { EscapeSite } from '../world/station.ts';
 
 /** Seconds before liftoff the engine lights. */
 const IGNITION_LEAD = 3;
@@ -18,7 +18,7 @@ const CAMERA_LOCAL = new THREE.Vector3(7, 1.7, 9.5);
  * rolls off the pad, and the rocket climbs out. Purely visual: the sim
  * decides when the countdown ends.
  */
-export function createLaunchView(scene: THREE.Scene, site: StationSite, terrain: Pick<Terrain, 'heightAt'>, palette: Palette) {
+export function createLaunchView(scene: THREE.Scene, site: EscapeSite, terrain: Pick<Terrain, 'heightAt'>, palette: Palette) {
   const s = palette.station;
 
   // Flame: two open cones hanging from the nozzle, additive.

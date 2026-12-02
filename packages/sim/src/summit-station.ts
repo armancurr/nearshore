@@ -42,16 +42,17 @@ export interface StationLayout {
   toWorld(p: LocalPoint): Vec3;
 }
 
-/** Yaw that turns local +z toward where the main trail reaches the pad. */
-function arrivalYaw(terrain: Terrain, site: SiteSlot): number {
-  const main = terrain.trails.trails.find((t) => t.kind === 'main') ?? terrain.trails.trails[0];
+/** Yaw that turns local +z toward where a trail reaches the pad (the one passing closest to its edge). */
+export function arrivalYaw(terrain: Terrain, site: SiteSlot): number {
   let best: { x: number; z: number } | null = null;
   let bestErr = Infinity;
-  for (const p of main?.points ?? []) {
-    const err = Math.abs(Math.hypot(p.x - site.x, p.z - site.z) - site.radius * 1.4);
-    if (err < bestErr) {
-      bestErr = err;
-      best = p;
+  for (const trail of terrain.trails.trails) {
+    for (const p of trail.points) {
+      const err = Math.abs(Math.hypot(p.x - site.x, p.z - site.z) - site.radius * 1.4);
+      if (err < bestErr) {
+        bestErr = err;
+        best = p;
+      }
     }
   }
   if (!best) return 0;
@@ -59,8 +60,7 @@ function arrivalYaw(terrain: Terrain, site: SiteSlot): number {
 }
 
 /** Solid parts of the station, as (local) boxes [w, h, d, x, y, z] and cylinders [x, z, radius, height]. */
-export function summitStationLayout(terrain: Terrain): StationLayout {
-  const site = terrain.sites.summit;
+export function summitStationLayout(terrain: Terrain, site: SiteSlot = terrain.sites.summit): StationLayout {
   const yaw = arrivalYaw(terrain, site);
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);

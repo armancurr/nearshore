@@ -23,9 +23,10 @@ const LAYOUT = SUMMIT_STATION;
 /** A repair spot's lamp: dark, a broken fault here, or everything here fixed / ready. */
 export type SpotStatus = 'off' | 'broken' | 'fixed';
 
-export interface StationSite {
+/** What every escape site gives the escape logic and its launch (§4). */
+export interface EscapeSite {
   group: THREE.Group;
-  /** The rocket (child of `group`, local origin at the pad): raise it to lift off. */
+  /** What leaves at launch (child of `group`, local origin at the pad): it rises at liftoff. */
   rocket: THREE.Group;
   /** Bottom of the engine bell in `rocket` space, where the exhaust comes out. */
   nozzle: THREE.Vector3;
@@ -42,7 +43,7 @@ export interface StationSite {
   setAllFixed(fixed: boolean): void;
 }
 
-export function buildSummitStation(layout: StationLayout, palette: Palette, props: ItemModels): StationSite {
+export function buildSummitStation(layout: StationLayout, palette: Palette, props: ItemModels): EscapeSite {
   const site = layout.center;
   const group = new THREE.Group();
   group.name = 'summit-space-station';

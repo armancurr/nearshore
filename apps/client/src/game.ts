@@ -34,10 +34,8 @@ import { createWorldItemsView } from './world/world-items.ts';
 import { createViewmodel } from './player/viewmodel.ts';
 import { createScavenging } from './player/scavenge.ts';
 import { createInteraction } from './player/interact.ts';
-import { buildSummitStation } from './world/station.ts';
-import { createEscape } from './escape/escape.ts';
+import { createEscapes } from './escape/escapes.ts';
 import { createMap } from './hud/map.ts';
-import { createLaunchView } from './escape/launch-view.ts';
 
 /** Fixed movement step (the render loop interpolates between steps); one input each. */
 const STEP = CHARACTER_STEP;
@@ -103,7 +101,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
   hud.setLoading('Generating islands…');
   const archipelago = generateArchipelago(seed);
-  const world = createMatchWorld(archipelago, content.vegetationSets);
+  const world = createMatchWorld(archipelago, content.vegetationSets, content.escapes);
   const mainIsland = archipelago.islands[0]!.terrain;
   const spawn = spawnFor(world.spawns, seed, net?.seat ?? 0);
 
@@ -137,7 +135,6 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   for (const island of archipelago.islands) scene.add(createTerrainMesh(island.terrain, terrainTextures, palette));
 
   const models = new Map([...plantModels, ...rockModels, ...treeModels]);
-  const summit = mainIsland.sites.summit;
   const vegetation = archipelago.islands.map((island) => {
     const set = content.vegetationSets.find((s) => s.id === island.vegetation);
     if (!set) throw new Error(`vegetation set "${island.vegetation}" missing from content`);
@@ -155,10 +152,6 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const icons = renderItemIcons(itemModels, content.items, palette);
   const worldItems = createWorldItemsView(archipelago, itemModels);
   scene.add(worldItems.group);
-  const station = buildSummitStation(world.station, palette, itemModels);
-  scene.add(station.group);
-  const escapeDef = content.escapes.find((e) => e.id === 'summit_space_station');
-  if (!escapeDef) throw new Error('escape "summit_space_station" missing from content');
   const viewmodel = createViewmodel(itemModels);
   const scavenging = createScavenging({
     islands: archipelago.islands.map((i) => i.terrain),
@@ -169,21 +162,24 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     hud,
     icons,
   });
-  const escape = createEscape({
-    def: escapeDef,
+  const escapes = createEscapes({
+    layouts: world.sites,
+    defs: content.escapes,
     items: content.items,
-    site: station,
     hud,
     icons,
     inventory: { get: () => scavenging.inventory, set: (inv) => scavenging.setInventory(inv) },
     matchSeed: seed,
-    padRadius: summit.radius,
+    scene,
+    palette,
+    props: itemModels,
+    ground: archipelago,
+    islandName: (i) => archipelago.islands[i]?.name ?? 'an island',
   });
-  const launchView = createLaunchView(scene, station, archipelago, palette);
   const interaction = createInteraction(hud);
   const map = createMap(archipelago, palette);
   map.setMarkers([
-    { x: summit.x, z: summit.z, label: escapeDef.name, kind: 'site' },
+    ...escapes.markers(),
     ...world.marinas.map(({ layout }) => ({ x: layout.end.x, z: layout.end.z, label: 'Pier', kind: 'marina' as const })),
   ]);
 
@@ -242,9 +238,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         /** Put an item in the inventory, e.g. nearshore.give('fuel_can'). */
         give: (item: string) => scavenging.give(item),
         items: () => [...scavenging.worldItems()],
-        escape: () => escape.state,
+        escape: () => escapes.entries.map((e) => e.escape.state),
         /** Inspect and fix every fault (then board at the lift gate). */
-        fixAll: () => escape.fixAll(),
+        fixAll: () => escapes.fixAll(),
         /** Turn the view toward a world point, e.g. nearshore.lookAt(nearshore.spots().console). */
         lookAt: ({ x, y, z }: { x: number; y: number; z: number }) => {
           const dx = x - camera.position.x;
@@ -253,7 +249,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           player.pitch = Math.atan2(y - camera.position.y, Math.hypot(dx, dz));
         },
         /** Repair/boarding spots of the station, in world space. */
-        spots: () => Object.fromEntries(station.spots),
+        spots: (index = 0) => Object.fromEntries(escapes.entries[index]?.site.spots ?? []),
         /** Island names and middles; nearshore.toIsland(2) lands on island 2's first trailhead. */
         islands: () => archipelago.islands.map((i) => ({ name: i.name, ...i.terrain.center, sites: i.terrain.sites })),
         toIsland: (index: number) => {
@@ -281,9 +277,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         },
         /** Board boat `index` from anywhere (dev). */
         board: (index = 0) => board(index),
-        /** Teleport to the summit station's pad. */
-        toStation: () => {
-          player.teleport({ x: summit.x, y: summit.y, z: summit.z });
+        /** This match's escapes: where they are. */
+        sites: () => escapes.entries.map((e) => ({ escape: e.def.id, island: e.island, ...e.site.center })),
+        /** Teleport to escape site `index` (nearshore.sites() lists them). */
+        toStation: (index = 0) => {
+          const c = escapes.entries[index]?.site.center;
+          if (c) player.teleport(c);
         },
       },
     });
@@ -346,11 +345,13 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   );
 
 
-  const finish = (outcome: MatchOutcome) => {
+  const finish = (outcome: MatchOutcome, entry: (typeof escapes.entries)[number] | null) => {
     ended = outcome;
     input.release();
-    const faults = escape.state.faults.length;
-    const fixed = faults - remainingFaults(escape.state);
+    const state = entry?.escape.state;
+    const faults = state?.faults.length ?? 0;
+    const fixed = state ? faults - remainingFaults(state) : 0;
+    const escapeName = entry?.def.name ?? 'none';
     const seedStat = { label: 'Island', value: `seed ${seed}` };
     const again = () => window.location.assign(matchUrl(Math.floor(Math.random() * 2 ** 31)));
     const retry = () => window.location.assign(net ? window.location.href : matchUrl(seed));
@@ -360,7 +361,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         title: 'ESCAPED',
         text: `One seat off the globe, and it was yours. ${formatClock(MATCH_DURATION_MS - outcome.atMs)} before the world ended.`,
         stats: [
-          { label: 'Escape', value: escapeDef.name },
+          { label: 'Escape', value: escapeName },
           { label: 'Time to escape', value: formatClock(outcome.atMs) },
           { label: 'Faults repaired', value: `${fixed} / ${faults}` },
           seedStat,
@@ -374,8 +375,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         title: 'THE WORLD ENDED',
         text: 'You were still on the globe at 30:00.',
         stats: [
-          { label: 'Escape', value: escapeDef.name },
-          { label: 'Faults repaired', value: escape.state.inspected ? `${fixed} / ${faults}` : 'never inspected' },
+          { label: 'Nearest escape', value: escapeName },
+          { label: 'Faults repaired', value: state?.inspected ? `${fixed} / ${faults}` : 'never inspected' },
           seedStat,
         ],
         onAgain: again,
@@ -399,10 +400,13 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     else if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
     if (!net && input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
 
-    // Aboard the rocket: the player stops, the camera goes to the pad.
-    const toLiftoffMs = escape.launchRemaining(elapsedMs);
-    const aboard = toLiftoffMs !== null;
-    if (aboard && !launchView.active) {
+    // Aboard: the player stops, the camera goes to the launch.
+    const launch = escapes.launching(elapsedMs);
+    const toLiftoffMs = launch?.remainingMs ?? null;
+    const aboard = launch !== null;
+    const launchView = launch?.entry.launchView;
+    if (launchView && !launchView.active) {
+      if (driving !== null) leaveBoat();
       launchView.begin();
       timeScaleIndex = 0;
     }
@@ -463,15 +467,15 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     if (!ended || ended.kind === 'lost') {
       elapsedMs = net ? serverElapsed() : Math.min(elapsedMs + dt * 1000 * timeScale, MATCH_DURATION_MS);
     }
-    const outcome = escape.outcome(elapsedMs);
+    const { outcome, entry: decided } = escapes.outcome(elapsedMs);
     if (outcome.kind === 'escaped') {
       elapsedMs = outcome.atMs;
       sinceLiftoff += dt;
     }
-    if (!ended && outcome.kind === 'lost') finish(outcome);
-    if (!ended && outcome.kind === 'escaped' && sinceLiftoff >= LIFTOFF_WATCH) finish(outcome);
+    if (!ended && outcome.kind === 'lost') finish(outcome, decided);
+    if (!ended && outcome.kind === 'escaped' && sinceLiftoff >= LIFTOFF_WATCH) finish(outcome, decided);
 
-    if (aboard) {
+    if (aboard && launchView) {
       const toLiftoff = outcome.kind === 'escaped' ? -sinceLiftoff : (toLiftoffMs ?? 0) / 1000;
       launchView.update(dt, toLiftoff, camera, sky.lighting, renderer.domElement.height);
       hud.setCountdown(toLiftoff > 0 ? `T−${Math.ceil(toLiftoff)}` : sinceLiftoff < 2.5 ? 'LIFTOFF' : null);
@@ -488,7 +492,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
     camera.updateMatrixWorld();
     camera.getWorldDirection(viewDir);
-    escape.beginFrame(elapsedMs);
+    escapes.beginFrame(elapsedMs);
     const playing = !aboard && !ended;
     if (driving !== null && playing) {
       hud.setPrompt('Leave the boat', 'E');
@@ -498,12 +502,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         input,
         camera.position,
         viewDir,
-        playing ? [...scavenging.interactables(), ...escape.interactables(), ...boatTargets] : [],
+        playing ? [...scavenging.interactables(), ...escapes.interactables(), ...boatTargets] : [],
         dt * 1000,
       );
     }
     if (playing && driving === null) scavenging.update(input, { feet, yaw: player.yaw });
-    escape.update(input, feet, now / 1000);
+    escapes.update(input, feet, now / 1000);
     viewmodel.update(dt, camera, sky.lighting, player.speed, player.grounded || player.mode === 'swim');
 
     renderer.render(scene, camera);

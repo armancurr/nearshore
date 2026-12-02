@@ -18,7 +18,7 @@ import {
 import type { FaultView, Hud } from '../hud/hud.ts';
 import type { InputManager } from '../input/input.ts';
 import type { Interactable, InteractPrompt } from '../player/interact.ts';
-import type { StationSite } from '../world/station.ts';
+import type { EscapeSite } from '../world/station.ts';
 
 /** The fault list opens by itself within this distance of the pad edge, and closes beyond it. */
 const NEAR_MARGIN = 10;
@@ -32,13 +32,15 @@ export interface InventoryAccess {
 export interface EscapeDeps {
   def: EscapeDef;
   items: readonly ItemDef[];
-  site: StationSite;
+  site: EscapeSite;
   hud: Hud;
   icons: ReadonlyMap<string, string>;
   inventory: InventoryAccess;
   matchSeed: number;
   /** Radius of the site's level pad. */
   padRadius: number;
+  /** Where the site is, for the objective line when far away, e.g. "on the summit of Harrow Ridge". */
+  where: string;
 }
 
 /**
@@ -46,7 +48,7 @@ export interface EscapeDeps {
  * players inspect, the repair spots (hold E with the parts and tool), the
  * launch, and the fault list in the HUD. Rules come from `@nearshore/sim`.
  */
-export function createEscape({ def, items, site, hud, icons, inventory, matchSeed, padRadius }: EscapeDeps) {
+export function createEscape({ def, items, site, hud, icons, inventory, matchSeed, padRadius, where }: EscapeDeps) {
   let state: EscapeState = createEscapeState(def, matchSeed);
   const names = new Map(items.map((i) => [i.id, i.name]));
   const faultDefs = new Map(def.faults.map((f) => [f.id, f]));
@@ -118,7 +120,7 @@ export function createEscape({ def, items, site, hud, icons, inventory, matchSee
           },
         };
       }
-      if (isLaunch) return { ...at, aimHeight: 0, prompt: () => ({ text: 'Locked out · inspect the console in the control hut', blocked: true }) };
+      if (isLaunch) return { ...at, aimHeight: 0, prompt: () => ({ text: `Locked out · ${def.inspectHint}`, blocked: true }) };
       return null;
     }
 
@@ -229,12 +231,18 @@ export function createEscape({ def, items, site, hud, icons, inventory, matchSee
       repairing = null;
     },
 
-    update(input: InputManager, feet: Vec3, time: number) {
+    /** Distance from (x, z) to the site's center, horizontally. */
+    distanceTo(x: number, z: number): number {
+      return Math.hypot(x - site.center.x, z - site.center.z);
+    },
+
+    /** Per frame. Only the escape in focus (the nearest) drives the objective line and the fault list. */
+    update(input: InputManager, feet: Vec3, time: number, focused: boolean) {
       const dist = Math.hypot(feet.x - site.center.x, feet.z - site.center.z);
       const near = dist < padRadius + NEAR_MARGIN;
       if (state.inspected) {
         if (near !== wasNear) open = near;
-        if (input.pressed('journal')) open = !open;
+        if (focused && input.pressed('journal')) open = !open;
       }
       wasNear = near;
 
@@ -243,11 +251,12 @@ export function createEscape({ def, items, site, hud, icons, inventory, matchSee
       site.setAllFixed(state.inspected && left === 0);
       updateLamps();
       site.update(time);
+      if (!focused) return;
       hud.setObjective(
         launching
           ? ''
           : !state.inspected
-            ? `${def.name} · ${near ? 'inspect the console in the control hut' : `${Math.round(dist)} m · on the summit`}`
+            ? `${def.name} · ${near ? def.inspectHint : `${Math.round(dist)} m · ${where}`}`
             : left > 0
               ? `${def.name} · ${state.faults.length - left} / ${state.faults.length} faults fixed`
               : `${def.name} · ready · ${def.launch.prompt.toLowerCase()}`,

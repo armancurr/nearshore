@@ -64,7 +64,7 @@ export class MatchDO extends DurableObject<Env> {
   }
 
   private buildRoom(seed: number): MatchRoom {
-    return new MatchRoom(createMatchWorld(generateArchipelago(seed), content.vegetationSets), seed);
+    return new MatchRoom(createMatchWorld(generateArchipelago(seed), content.vegetationSets, content.escapes), seed);
   }
 
   private async ensureMatch(): Promise<{ meta: MatchMeta; room: MatchRoom }> {
