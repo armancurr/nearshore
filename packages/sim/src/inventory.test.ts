@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addItem, compact, createInventory, entryAt, findFreeSlot, removeAt, usedSlots, type Inventory } from './inventory.ts';
+import { addItem, compact, countItem, createInventory, entryAt, findFreeSlot, removeAt, removeItems, usedSlots, type Inventory } from './inventory.ts';
 
 const item = (uid: number, size = 1) => ({ uid, item: `item_${uid}`, size });
 
@@ -64,5 +64,18 @@ describe('inventory', () => {
   it('compacts in order', () => {
     const inv = addItem(createInventory(6), item(1), 4)!;
     expect(compact(inv).entries[0]!.slot).toBe(0);
+  });
+});
+
+describe('removeItems', () => {
+  it('removes the counts asked for, or nothing if short', () => {
+    let inv = createInventory(6);
+    inv = addItem(inv, { uid: 1, item: 'wires', size: 1 })!;
+    inv = addItem(inv, { uid: 2, item: 'battery', size: 1 })!;
+    inv = addItem(inv, { uid: 3, item: 'wires', size: 1 })!;
+    expect(countItem(inv, 'wires')).toBe(2);
+    const out = removeItems(inv, [{ item: 'wires', count: 2 }]);
+    expect(out?.entries.map((e) => e.uid)).toEqual([2]);
+    expect(removeItems(inv, [{ item: 'battery', count: 2 }])).toBeNull();
   });
 });

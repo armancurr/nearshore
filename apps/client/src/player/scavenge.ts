@@ -145,6 +145,11 @@ export function createScavenging({ terrain, items, view, viewmodel, hud, icons }
     get inventory(): Inventory {
       return inventory;
     },
+    /** Replaces the inventory after another system changed it (a repair used parts up). */
+    setInventory(next: Inventory) {
+      inventory = next;
+      refreshHud();
+    },
     worldItems: (): IterableIterator<WorldItem> => world.values(),
     /** Items on the ground, as interaction targets. */
     interactables: (): IterableIterator<Interactable> => targets.values(),

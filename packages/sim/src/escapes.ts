@@ -1,22 +1,34 @@
+import { MATCH_DURATION_MS } from '@nearshore/shared';
 import { createRng } from './rng.ts';
 import { deriveSeed } from './noise.ts';
+import { countItem, removeItems, type Inventory } from './inventory.ts';
 
 /**
- * Escape state (§5.1): which faults are broken this match and which are
- * fixed. The fault pool comes from content; the match seed picks the faults,
- * so every client and the server agree without sending them.
+ * Escape state (§5.1): which faults are broken this match, how far each
+ * repair has got, and the launch. The fault pool comes from content; the
+ * match seed picks the faults, so every client and the server agree without
+ * sending them. Pure and immutable, so the server can run it in Phase 4.
  */
+
+/** What a repair takes: parts used up, a tool that isn't, and working time. */
+export interface RepairNeeds {
+  readonly parts: readonly { readonly item: string; readonly count: number }[];
+  readonly tool?: string | undefined;
+  readonly seconds: number;
+}
 
 /** Structural subset of a content escape definition. */
 export interface EscapeRules {
   readonly id: string;
   readonly faultCount: readonly [number, number];
-  readonly faults: readonly { readonly id: string }[];
+  readonly faults: readonly { readonly id: string; readonly repair?: RepairNeeds }[];
 }
 
 export interface FaultState {
   readonly id: string;
   readonly fixed: boolean;
+  /** Repair work done so far, in ms (kept if the player stops partway). */
+  readonly progressMs: number;
 }
 
 export interface EscapeState {
@@ -25,6 +37,8 @@ export interface EscapeState {
   readonly faults: readonly FaultState[];
   /** Whether the player has inspected the site and knows what's broken. */
   readonly inspected: boolean;
+  /** Match time the launch countdown started, or null before launch. */
+  readonly launchStartedMs: number | null;
 }
 
 /** FNV-1a, so string ids can salt seeds. */
@@ -55,8 +69,9 @@ export function rollFaults(rules: EscapeRules, matchSeed: number): string[] {
 export function createEscapeState(rules: EscapeRules, matchSeed: number): EscapeState {
   return {
     escape: rules.id,
-    faults: rollFaults(rules, matchSeed).map((id) => ({ id, fixed: false })),
+    faults: rollFaults(rules, matchSeed).map((id) => ({ id, fixed: false, progressMs: 0 })),
     inspected: false,
+    launchStartedMs: null,
   };
 }
 
@@ -66,4 +81,87 @@ export function inspectEscape(state: EscapeState): EscapeState {
 
 export function remainingFaults(state: EscapeState): number {
   return state.faults.filter((f) => !f.fixed).length;
+}
+
+/** Item ids the inventory is short of for a repair (parts first, then the tool); empty = ready. */
+export function missingForRepair(inv: Inventory, needs: RepairNeeds): string[] {
+  const missing: string[] = [];
+  for (const p of needs.parts) {
+    const short = p.count - countItem(inv, p.item);
+    for (let i = 0; i < short; i++) missing.push(p.item);
+  }
+  if (needs.tool && countItem(inv, needs.tool) === 0) missing.push(needs.tool);
+  return missing;
+}
+
+export type RepairResult =
+  | { readonly ok: true; readonly escape: EscapeState; readonly inventory: Inventory; readonly done: boolean }
+  | { readonly ok: false; readonly reason: 'not_inspected' | 'no_such_fault' | 'already_fixed' | 'launching' | 'missing'; readonly missing?: string[] };
+
+/**
+ * One step of work on a fault: `dtMs` of holding the repair. Needs the site
+ * inspected and the parts and tool in the inventory. When the work reaches
+ * the repair time the fault is fixed and its parts are used up.
+ */
+export function repairStep(
+  escape: EscapeState,
+  inventory: Inventory,
+  faultId: string,
+  needs: RepairNeeds,
+  dtMs: number,
+): RepairResult {
+  if (!escape.inspected) return { ok: false, reason: 'not_inspected' };
+  if (escape.launchStartedMs !== null) return { ok: false, reason: 'launching' };
+  const fault = escape.faults.find((f) => f.id === faultId);
+  if (!fault) return { ok: false, reason: 'no_such_fault' };
+  if (fault.fixed) return { ok: false, reason: 'already_fixed' };
+  const missing = missingForRepair(inventory, needs);
+  if (missing.length > 0) return { ok: false, reason: 'missing', missing };
+
+  const totalMs = needs.seconds * 1000;
+  const progressMs = Math.min(fault.progressMs + Math.max(0, dtMs), totalMs);
+  const done = progressMs >= totalMs;
+  let nextInventory = inventory;
+  if (done) {
+    const used = removeItems(inventory, needs.parts);
+    if (!used) return { ok: false, reason: 'missing', missing: needs.parts.map((p) => p.item) };
+    nextInventory = used;
+  }
+  const faults = escape.faults.map((f) => (f.id === faultId ? { id: f.id, fixed: done, progressMs } : f));
+  return { ok: true, escape: { ...escape, faults }, inventory: nextInventory, done };
+}
+
+/** Every fault fixed, site inspected, not launched yet. */
+export function canLaunch(state: EscapeState): boolean {
+  return state.inspected && state.launchStartedMs === null && remainingFaults(state) === 0;
+}
+
+/** Starts the launch countdown at match time `elapsedMs`. Unchanged if the escape can't launch. */
+export function startLaunch(state: EscapeState, elapsedMs: number): EscapeState {
+  return canLaunch(state) ? { ...state, launchStartedMs: elapsedMs } : state;
+}
+
+/** Ms left on the launch countdown (0 = lifted off), or null before launch. */
+export function launchRemainingMs(state: EscapeState, elapsedMs: number, countdownMs: number): number | null {
+  if (state.launchStartedMs === null) return null;
+  return Math.max(0, state.launchStartedMs + countdownMs - elapsedMs);
+}
+
+export type MatchOutcome =
+  | { readonly kind: 'playing' }
+  /** Lifted off at `atMs` match time. */
+  | { readonly kind: 'escaped'; readonly atMs: number }
+  /** The world ended (30:00) with the player still on it. */
+  | { readonly kind: 'lost' };
+
+/**
+ * Solo match outcome (§3.2): escape when the countdown reaches zero before
+ * the world ends; lose at 30:00 otherwise (a countdown still running counts).
+ */
+export function matchOutcome(state: EscapeState, elapsedMs: number, countdownMs: number): MatchOutcome {
+  if (state.launchStartedMs !== null) {
+    const liftoff = state.launchStartedMs + countdownMs;
+    if (liftoff < MATCH_DURATION_MS && elapsedMs >= liftoff) return { kind: 'escaped', atMs: liftoff };
+  }
+  return elapsedMs >= MATCH_DURATION_MS ? { kind: 'lost' } : { kind: 'playing' };
 }
