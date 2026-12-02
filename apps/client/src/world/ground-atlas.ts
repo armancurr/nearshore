@@ -18,7 +18,10 @@ export interface GroundAtlas {
   openSeaHeight: number;
 }
 
-/** GLSL: `groundSample(xz)` → vec2(height, grass density). Needs ISLAND_COUNT and OPEN_SEA_HEIGHT defines. */
+/**
+ * GLSL: `groundSample(xz)` → vec2(height, grass density), bilinear; `groundMeshHeight(xz)` →
+ * the height on the terrain mesh's triangles. Needs ISLAND_COUNT and OPEN_SEA_HEIGHT defines.
+ */
 export const GROUND_ATLAS_GLSL = /* glsl */ `
   uniform sampler2D uGround;
   uniform vec3 uIslandRect[ISLAND_COUNT];
@@ -32,6 +35,34 @@ export const GROUND_ATLAS_GLSL = /* glsl */ `
       }
     }
     return vec2(OPEN_SEA_HEIGHT, 0.0);
+  }
+
+  /**
+   * Ground height exactly as the terrain mesh draws it up close: the two
+   * triangles of each heightmap cell (split along the +x/-z diagonal, as in
+   * terrain.ts), not a bilinear blend, which bulges off the triangles on
+   * rough ground and leaves grass hanging in the air or buried.
+   */
+  float groundMeshHeight(vec2 xz) {
+    for (int i = 0; i < ISLAND_COUNT; i++) {
+      vec2 uv = (xz - uIslandRect[i].xy) * uIslandRect[i].z;
+      if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
+        vec2 size = vec2(textureSize(uGround, 0));
+        vec2 cells = floor(uIslandAtlas[i].zw * size + 0.5);
+        vec2 g = uv * cells;
+        vec2 c = min(floor(g), cells - 1.0);
+        vec2 f = g - c;
+        ivec2 t = ivec2(floor(uIslandAtlas[i].xy * size)) + ivec2(c);
+        float a = texelFetch(uGround, t, 0).r;
+        float b = texelFetch(uGround, t + ivec2(1, 0), 0).r;
+        float d = texelFetch(uGround, t + ivec2(0, 1), 0).r;
+        float e = texelFetch(uGround, t + ivec2(1, 1), 0).r;
+        return f.x + f.y <= 1.0
+          ? a + (b - a) * f.x + (d - a) * f.y
+          : e + (d - e) * (1.0 - f.x) + (b - e) * (1.0 - f.y);
+      }
+    }
+    return OPEN_SEA_HEIGHT;
   }
 `;
 

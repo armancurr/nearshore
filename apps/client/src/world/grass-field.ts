@@ -192,7 +192,8 @@ const VERTEX_BLADE = /* glsl */ `
 
   // Quadratic Bézier from the root, up, then over toward the lean.
   float t = position.y;
-  vec3 base = vec3(rootXZ.x, ground.x - 0.04, rootXZ.y);
+  // On the drawn triangles, a little under: the half-float heights are good to a few cm.
+  vec3 base = vec3(rootXZ.x, groundMeshHeight(rootXZ) - 0.06, rootXZ.y);
   vec3 p1 = base + vec3(0.0, height, 0.0);
   vec3 p2 = base + vec3(0.0, height * (1.0 - lean * 0.45), 0.0) + leanDir * height * lean;
   float u = 1.0 - t;

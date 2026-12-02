@@ -2,7 +2,7 @@
  * Central palette (§3.1). THE ONLY place colors are defined.
  *
  * Every world color comes from the swatches chosen for the game (2026-12-02):
- * sky, land and flora (4 colors each) and the sea. Colors
+ * sky, land and flora (4 colors each); the sea is mixed from them. Colors
  * below are either a swatch or a `mix()` of two swatches, never a free hex.
  *
  * Photo textures (terrain, rock scans, nature-pack foliage) are not tinted
@@ -30,12 +30,6 @@ export const swatches = {
     slate: '#44444e',
     clay: '#715a5a',
     mist: '#d3dad9',
-  },
-  /** The ocean (2026-12-02: a deep, ominous blue). */
-  sea: {
-    abyss: '#040b1f',
-    deep: '#0a1d45',
-    blue: '#173a78',
   },
   /** Trees, plants, grass, flowers. */
   flora: {
@@ -272,7 +266,18 @@ export interface Palette {
   };
 }
 
-const { sky, land, flora, sea } = swatches;
+const { sky, land, flora } = swatches;
+
+/**
+ * The ocean, mixed from the sky it mirrors rather than a blue of its own: a
+ * dark petrol slate with a breath of plum out deep, a muted glacial teal over
+ * the sand, and the sky's own teal on the reflections.
+ */
+const sea = {
+  ink: mix(mix(mix(sky.abyss, sky.dusk, 0.35), sky.glow, 0.12), flora.plum, 0.08),
+  shoal: mix(mix(sky.dusk, sky.glow, 0.55), land.slate, 0.2),
+  sheen: mix(sky.dusk, sky.glow, 0.35),
+};
 
 export const palette: Palette = {
   lighting: {
@@ -367,15 +372,15 @@ export const palette: Palette = {
   stars: mix(flora.bone, sky.glow, 0.25),
   cloudCover: 0.45,
   water: {
-    deep: sea.abyss,
-    shallow: mix(sea.deep, sea.blue, 0.45),
-    scatter: mix(sea.deep, sky.glow, 0.2),
-    reflectionTint: mix(sea.abyss, sea.deep, 0.6),
-    reflectionTintStrength: 0.8,
+    deep: sea.ink,
+    shallow: sea.shoal,
+    scatter: mix(sky.glow, flora.bone, 0.2),
+    reflectionTint: sea.sheen,
+    reflectionTintStrength: 0.5,
     fogAmount: 0.45,
     foam: flora.bone,
     clarity: 0.2,
-    underwater: mix(sea.deep, sky.abyss, 0.4),
+    underwater: mix(sea.ink, sky.abyss, 0.3),
     underwaterFar: 28,
   },
   terrain: {
@@ -385,7 +390,7 @@ export const palette: Palette = {
     forest: { dark: land.shadow, mid: land.clay, light: mix(land.clay, land.mist, 0.35) },
     rock: { dark: land.shadow, mid: mix(land.slate, land.clay, 0.4), light: mix(land.slate, land.mist, 0.7) },
     trail: { dark: land.slate, mid: mix(land.clay, land.mist, 0.4), light: land.mist },
-    seabed: mix(land.slate, sea.deep, 0.5),
+    seabed: mix(land.slate, sea.ink, 0.5),
   },
   vegetation: {
     foliage: { dark: flora.plum, mid: flora.wine, light: mix(flora.wine, flora.bone, 0.35) },
@@ -483,8 +488,8 @@ export const palette: Palette = {
     visor: flora.char,
   },
   map: {
-    deep: sea.abyss,
-    shallow: mix(sea.blue, sky.dusk, 0.4),
+    deep: mix(sea.ink, sky.abyss, 0.4),
+    shallow: mix(sea.shoal, sea.ink, 0.35),
     sand: mix(land.mist, land.clay, 0.25),
     low: mix(land.clay, flora.plum, 0.35),
     high: land.slate,

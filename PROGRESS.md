@@ -97,6 +97,7 @@ Focus: performance, realism, looks. Switched off for now in `WORLD_FEATURES` (no
 - [x] Deep, dark blue sea
 - [x] Sprint much faster (7.5 → 13 m/s)
 - [x] Driftwood rests on the ground along its whole length
+- [x] Rendering fixes (2026-12-02): terrain LOD chunks switch back to full detail up close (the LOD hysteresis was 20 instead of a fraction, so a chunk once seen from afar stayed coarse: holes in the ground and grass hanging in the air), skirts on every level sized from the measured edge gap; grass sits on the drawn triangles instead of a bilinear blend; trees and boulders draw out to the fog line with their lightest LOD (the far blob canopy is gone), vegetation is frustum-culled; leaf cut-outs keep their body at distance (mip-scaled alpha test); the sea is mixed from the sky swatches (petrol slate, glacial teal) instead of a saturated blue
 
 ## Phase 10 — Wildlife
 

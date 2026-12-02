@@ -662,7 +662,6 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const skyState = skyStateAt(elapsedMs);
     sky.update(skyState, camera, feet, now / 1000, weather, weatherView.flash);
     water.update(camera, sky.lighting, now / 1000, swellScale(weather));
-    for (const v of vegetation) v.update(camera.position, now / 1000);
     grass.update(now / 1000);
     placesView.update(feet, dt);
     worldItems.update(camera.position);
@@ -670,6 +669,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
     camera.updateMatrixWorld();
     camera.getWorldDirection(viewDir);
+    for (const v of vegetation) v.update(camera, now / 1000);
     escapes.beginFrame(elapsedMs);
     const playing = !aboard && !ended;
     if (driving !== null && playing) {

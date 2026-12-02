@@ -44,16 +44,28 @@ const LOOK: Record<TerrainLayer, LayerLook> = {
 /** Vertices per chunk side minus one; chunks are frustum-culled on their own. */
 const CHUNK_CELLS = 64;
 /**
- * Level of detail per chunk: every `step`-th vertex from `distance` on. The
- * coarse levels hang a skirt down their edges so T-junction gaps against a
- * finer neighbor never show the sky through the ground.
+ * Level of detail per chunk: every `step`-th vertex from `distance` on
+ * (measured from the chunk's middle). Bands are wider than a chunk, so two
+ * neighbors are never more than one level apart.
+ *
+ * Every level hangs a skirt down its edges, deep enough to cover the
+ * T-junction gap against a neighbor one level finer or coarser, so the sky
+ * never shows through the ground.
  */
 const LODS: readonly { step: number; distance: number }[] = [
   { step: 1, distance: 0 },
-  { step: 4, distance: 230 },
-  { step: 16, distance: 700 },
+  { step: 2, distance: 200 },
+  { step: 4, distance: 420 },
+  { step: 8, distance: 900 },
 ];
-const SKIRT_DEPTH = 4;
+/**
+ * THREE.LOD hysteresis is a fraction of the switch distance. (It was 20,
+ * which made a level stay forever once it had been picked: chunks seen
+ * from afar stayed coarse up close, with holes and floating grass.)
+ */
+const LOD_HYSTERESIS = 0.08;
+/** Skirt depth on top of the measured edge gap, in meters. */
+const SKIRT_MARGIN = 0.6;
 const TEXTURE_SIZE = 1024;
 
 export const TERRAIN_TEXTURE_URL = `${import.meta.env.BASE_URL}assets/terrain/`;
@@ -202,7 +214,7 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
       }
     }
     // Skirt: one quad hanging under every edge segment (vertices after the grid).
-    if (cells < CHUNK_CELLS) {
+    {
       const ring = edgeRing(cells);
       const base = side * side;
       for (let k = 0; k < ring.length; k++) {
@@ -218,11 +230,54 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
     return attr;
   };
 
-  /** Chunk geometry relative to (px, pz), so the LOD object can sit at the chunk's middle. */
-  const chunkGeometry = (cx: number, cz: number, step: number, px: number, pz: number) => {
+  const gridAt = (cx: number, cz: number, x: number, z: number) => {
+    const gx = Math.min(cx + x, n - 1);
+    const gz = Math.min(cz + z, n - 1);
+    return { gx, gz, src: gz * n + gx };
+  };
+
+  /**
+   * How far each level's edge can sit from its neighbors' edges: along every
+   * chunk side, the gap between this level's straight edge segments and those
+   * of the levels one finer and one coarser.
+   */
+  const skirtDepths = (cx: number, cz: number): number[] => {
+    const sides: Float32Array[] = [];
+    for (const [ox, oz, ax, az] of [
+      [0, 0, 1, 0],
+      [0, CHUNK_CELLS, 1, 0],
+      [0, 0, 0, 1],
+      [CHUNK_CELLS, 0, 0, 1],
+    ] as const) {
+      const f = new Float32Array(CHUNK_CELLS + 1);
+      for (let k = 0; k <= CHUNK_CELLS; k++) f[k] = heights[gridAt(cx, cz, ox + ax * k, oz + az * k).src]!;
+      sides.push(f);
+    }
+    const edgeAt = (f: Float32Array, step: number, k: number) => {
+      const a = Math.floor(k / step) * step;
+      const b = Math.min(a + step, CHUNK_CELLS);
+      return a === b ? f[a]! : f[a]! + (f[b]! - f[a]!) * ((k - a) / (b - a));
+    };
+    return LODS.map((level, i) => {
+      let gap = 0;
+      for (const j of [i - 1, i + 1]) {
+        const other = LODS[j];
+        if (!other) continue;
+        for (const f of sides) {
+          for (let k = 0; k <= CHUNK_CELLS; k++) {
+            gap = Math.max(gap, Math.abs(edgeAt(f, level.step, k) - edgeAt(f, other.step, k)));
+          }
+        }
+      }
+      return gap + SKIRT_MARGIN;
+    });
+  };
+
+  /** Chunk geometry relative to (px, py, pz), so the LOD object can sit at the chunk's middle. */
+  const chunkGeometry = (cx: number, cz: number, step: number, skirtDepth: number, px: number, py: number, pz: number) => {
     const cells = CHUNK_CELLS / step;
     const side = cells + 1;
-    const ring = cells < CHUNK_CELLS ? edgeRing(cells) : [];
+    const ring = edgeRing(cells);
     const total = side * side + ring.length;
     const positions = new Float32Array(total * 3);
     const chunkNormals = new Float32Array(total * 3);
@@ -230,26 +285,21 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
     const chunkExtra = new Uint8Array(total * 3);
     const copy = (src: number, dst: number, gx: number, gz: number, drop: number) => {
       positions[dst * 3] = originX + gx * cellSize - px;
-      positions[dst * 3 + 1] = heights[src]! - drop;
+      positions[dst * 3 + 1] = heights[src]! - drop - py;
       positions[dst * 3 + 2] = originZ + gz * cellSize - pz;
       chunkNormals.set(normals.subarray(src * 3, src * 3 + 3), dst * 3);
       chunkSplat.set(splat.subarray(src * 4, src * 4 + 4), dst * 4);
       chunkExtra.set(extra.subarray(src * 3, src * 3 + 3), dst * 3);
     };
-    const gridAt = (x: number, z: number) => {
-      const gx = Math.min(cx + x * step, n - 1);
-      const gz = Math.min(cz + z * step, n - 1);
-      return { gx, gz, src: gz * n + gx };
-    };
     for (let z = 0; z < side; z++) {
       for (let x = 0; x < side; x++) {
-        const { gx, gz, src } = gridAt(x, z);
+        const { gx, gz, src } = gridAt(cx, cz, x * step, z * step);
         copy(src, z * side + x, gx, gz, 0);
       }
     }
     ring.forEach((v, k) => {
-      const { gx, gz, src } = gridAt(v % side, Math.floor(v / side));
-      copy(src, side * side + k, gx, gz, SKIRT_DEPTH);
+      const { gx, gz, src } = gridAt(cx, cz, (v % side) * step, Math.floor(v / side) * step);
+      copy(src, side * side + k, gx, gz, skirtDepth);
     });
     const geometry = new THREE.BufferGeometry();
     geometry.setIndex(gridIndex(cells));
@@ -266,16 +316,19 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
     for (let cx = 0; cx < n - 1; cx += CHUNK_CELLS) {
       const lod = new THREE.LOD();
       lod.name = `terrain:${terrain.seed}:${cx / CHUNK_CELLS},${cz / CHUNK_CELLS}`;
-      const mid = Math.min(cx + CHUNK_CELLS / 2, n - 1);
-      const px = originX + mid * cellSize;
-      const pz = originZ + Math.min(cz + CHUNK_CELLS / 2, n - 1) * cellSize;
-      lod.position.set(px, 0, pz);
-      for (const level of LODS) {
-        const mesh = new THREE.Mesh(chunkGeometry(cx, cz, level.step, px, pz), material);
+      const mid = gridAt(cx, cz, CHUNK_CELLS / 2, CHUNK_CELLS / 2);
+      const px = originX + mid.gx * cellSize;
+      const pz = originZ + mid.gz * cellSize;
+      // Anchored at the ground's height, so the switch distance is the real 3D distance.
+      const py = heights[mid.src]!;
+      lod.position.set(px, py, pz);
+      const depths = skirtDepths(cx, cz);
+      LODS.forEach((level, i) => {
+        const mesh = new THREE.Mesh(chunkGeometry(cx, cz, level.step, depths[i]!, px, py, pz), material);
         mesh.receiveShadow = true;
         mesh.castShadow = level.step === 1;
-        lod.addLevel(mesh, level.distance, 20);
-      }
+        lod.addLevel(mesh, level.distance, LOD_HYSTERESIS);
+      });
       group.add(lod);
     }
   }
