@@ -164,7 +164,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   });
   const plantCount = vegetation.reduce((n, v) => n + v.instanceCount, 0);
   scene.add(createPiers(world.marinas, marinaModels));
-  const placesView = createPlaces(world.places, palette, itemModels);
+  const placesView = createPlaces(world.places, palette, itemModels, rockModels);
   scene.add(placesView.group);
   const boats = createBoats(world.marinas, marinaModels, archipelago);
   scene.add(boats.group);

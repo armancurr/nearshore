@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { generateArchipelago } from './archipelago.ts';
-import { distributeLoot, guaranteedLoot, PLACE_KINDS, PLACE_STEP, planPlaces, type LootTableRule } from './places.ts';
+import { distributeLoot, guaranteedLoot, PLACE_KINDS, PLACE_STEP, planPlaces, ROCK_SHELTER, type LootTableRule } from './places.ts';
 import { SEA_LEVEL } from './terrain.ts';
 
 const TABLES: LootTableRule[] = [
   { id: 'ranger_hut', chance: 0.5, rolls: [1, 1], entries: [{ item: 'battery', weight: 1 }] },
   { id: 'outpost', chance: 0.5, rolls: [1, 1], entries: [{ item: 'wires', weight: 1 }] },
   { id: 'bunker', chance: 0.5, rolls: [1, 1], entries: [{ item: 'fuel_can', weight: 1 }] },
+  { id: 'rock_shelter', chance: 0.5, rolls: [1, 1], entries: [{ item: 'flashlight', weight: 1 }] },
   { id: 'crate', chance: 1, rolls: [1, 2], entries: [{ item: 'wires', weight: 1 }] },
   { id: 'military_crate', chance: 1, rolls: [2, 3], entries: [{ item: 'crowbar', weight: 1 }] },
 ];
@@ -31,6 +32,7 @@ describe('places', () => {
 
     it(`gives every door a walkable way in (seed ${seed})`, () => {
       for (const p of places) {
+        if (p.kind === 'rock_shelter') continue;
         const terrain = archipelago.islands[p.island]!.terrain;
         const { door, half } = PLACE_KINDS[p.kind];
         const last = p.steps[p.steps.length - 1];
@@ -39,6 +41,23 @@ describe('places', () => {
         const w = p.toWorld({ x: door, y: 0, z });
         // From the ground just past the last tread (or the door) it's one step up.
         expect(p.center.y + top - terrain.heightAt(w.x, w.z), p.id).toBeLessThan(0.45);
+      }
+    });
+
+    it(`backs rock shelters into a slope, with headroom under the slab (seed ${seed})`, () => {
+      for (const p of places.filter((q) => q.kind === 'rock_shelter')) {
+        const terrain = archipelago.islands[p.island]!.terrain;
+        const { halfWidth, back, front } = ROCK_SHELTER.inner;
+        const slab = p.rocks.find((r) => r.model === 'rock_07')!;
+        for (const [x, z] of [[0, back], [-halfWidth, 0], [halfWidth, 0], [0, front], [0, 0]] as const) {
+          const w = p.toWorld({ x, y: 0, z });
+          expect(slab.y + p.center.y - terrain.heightAt(w.x, w.z), p.id).toBeGreaterThan(ROCK_SHELTER.headroom - 0.2);
+        }
+        const backW = p.toWorld({ x: 0, y: 0, z: back });
+        const frontW = p.toWorld({ x: 0, y: 0, z: front });
+        expect(terrain.heightAt(backW.x, backW.z)).toBeGreaterThan(terrain.heightAt(frontW.x, frontW.z));
+        expect(p.plinthDepth).toBe(0);
+        expect(p.rocks.length).toBeGreaterThanOrEqual(5);
       }
     });
 

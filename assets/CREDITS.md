@@ -13,6 +13,9 @@ Check the license on the asset's own page; CC0 is preferred.
 | Rock Moss Set 01 (boulders) → `apps/client/public/assets/rocks/rocks.glb` | Poly Haven | Kless Gyzen | CC0 1.0 | https://polyhaven.com/a/rock_moss_set_01 | 2026-12-02 |
 | Rock Moss Set 02 (boulders, stones, pebbles) → `apps/client/public/assets/rocks/rocks.glb` | Poly Haven | Kless Gyzen | CC0 1.0 | https://polyhaven.com/a/rock_moss_set_02 | 2026-12-02 |
 | Boulder 01 (boulders) → `apps/client/public/assets/rocks/rocks.glb` | Poly Haven | Rico Cilliers | CC0 1.0 | https://polyhaven.com/a/boulder_01 | 2026-12-02 |
+| Rock Face 02 (rock shelter walls) → `apps/client/public/assets/rocks/rocks.glb` | Poly Haven | Dario Barresi, Rico Cilliers | CC0 1.0 | https://polyhaven.com/a/rock_face_02 | 2026-12-02 |
+| Mountainside (rock shelter back walls) → `apps/client/public/assets/rocks/rocks.glb` | Poly Haven | Dario Barresi, Rico Cilliers | CC0 1.0 | https://polyhaven.com/a/mountainside | 2026-12-02 |
+| Rock 07 (rock shelter roof slabs) → `apps/client/public/assets/rocks/rocks.glb` | Poly Haven | Jenelle van Heerden | CC0 1.0 | https://polyhaven.com/a/rock_07 | 2026-12-02 |
 | Metal Jerrycan (fuel can item) → `apps/client/public/assets/props/props.glb` | Poly Haven | Sean Buckley | CC0 1.0 | https://polyhaven.com/a/metal_jerrycan | 2026-12-02 |
 | Propane Tank (gas canister item) → `apps/client/public/assets/props/props.glb` | Poly Haven | Slinc | CC0 1.0 | https://polyhaven.com/a/propane_tank | 2026-12-02 |
 | Crowbar 01 (crowbar item) → `apps/client/public/assets/props/props.glb` | Poly Haven | Alexander Otterbeck | CC0 1.0 | https://polyhaven.com/a/crowbar_01 | 2026-12-02 |

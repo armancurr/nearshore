@@ -1,15 +1,18 @@
 import * as THREE from 'three';
-import { BUNKER, CRATE, OUTPOST, PLACE_KINDS, PLACE_STEP, RANGER_HUT, type Place } from '@nearshore/sim';
+import { BUNKER, CRATE, OUTPOST, PLACE_KINDS, PLACE_STEP, RANGER_HUT, ROCK_SHELTER, type Place } from '@nearshore/sim';
 import type { Palette } from '../theme/palette.ts';
 import type { ItemModels } from './props.ts';
+import { applyRecolor } from './recolor.ts';
 import { createSiteKit, type SiteKit } from './site-kit.ts';
+import type { NatureModels } from './vegetation.ts';
 
 /**
  * Places worth exploring (§Phase 8), drawn around their sim layouts: the
  * ranger hut (a timber cabin with a porch and a gable roof), the outpost
  * (two shipping containers, one open, an awning and a mast) and the bunker
- * (a concrete pillbox behind sandbags). Crates are scans from props.glb,
- * fitted to their colliders.
+ * (a concrete pillbox behind sandbags) and the rock shelter (scanned rock
+ * faces under a slab, round the ashes of a fire). Crates are scans from
+ * props.glb, fitted to their colliders.
  */
 
 /** A gable roof over a W × D box at height `y`, ridge along z. */
@@ -175,6 +178,49 @@ function bunker(kit: SiteKit) {
 }
 
 /** Every place, drawn. */
+/** A rock shelter: its rock scans where the sim put them, and a dead campfire. */
+function rockShelter(
+  place: Place,
+  rocks: NatureModels,
+  material: (source: THREE.MeshStandardMaterial) => THREE.MeshStandardMaterial,
+  palette: Palette,
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = `place:${place.id}:rocks`;
+  const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const put = (model: string, x: number, y: number, z: number, rotY: number, tilt: number, sx: number, sy: number, sz: number) => {
+    const parts = rocks.get(model);
+    if (!parts) throw new Error(`rock shelter: "${model}" is not in rocks.glb`);
+    const w = place.toWorld({ x, y, z });
+    for (const part of parts) {
+      const mesh = new THREE.Mesh(part.geometry, material(part.material));
+      mesh.position.set(w.x, w.y, w.z);
+      mesh.quaternion.setFromEuler(euler.set(tilt, place.yaw + rotY, 0));
+      mesh.scale.set(sx, sy, sz);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+  };
+  for (const r of place.rocks) put(r.model, r.x, r.y, r.z, r.rotY, r.tilt, ...r.scale);
+
+  // The fire: charred logs inside the ring of stones (the stones are pieces too).
+  const { fire } = ROCK_SHELTER;
+  const ring = place.rocks.filter((r) => r.model.endsWith('_pebble'));
+  const ground = ring.reduce((sum, r) => sum + r.y, 0) / Math.max(1, ring.length) + 0.05;
+  const base = place.toWorld({ x: fire.x, y: ground, z: fire.z });
+  const charred = new THREE.MeshStandardMaterial({ color: palette.station.pit, roughness: 0.95 });
+  const logGeometry = new THREE.CylinderGeometry(0.06, 0.07, 0.7, 7);
+  for (let k = 0; k < 3; k++) {
+    const log = new THREE.Mesh(logGeometry, charred);
+    log.position.set(base.x, base.y + 0.08 + k * 0.03, base.z);
+    log.rotation.set(0.12 * (k - 1), place.yaw + (k / 3) * Math.PI + 0.4, Math.PI / 2, 'YXZ');
+    log.castShadow = true;
+    group.add(log);
+  }
+  return group;
+}
+
 /** The interior fill light: how bright, how far it reaches, and how fast it fades in and out. */
 const FILL = { intensity: 6, distance: 9, fade: 4 } as const;
 
@@ -183,22 +229,36 @@ const FILL = { intensity: 6, distance: 9, fade: 4 } as const;
  * which keeps one soft fill light inside whichever building the player is in
  * (sunlight and sky light don't get past the walls).
  */
-export function createPlaces(places: readonly Place[], palette: Palette, props: ItemModels) {
+export function createPlaces(places: readonly Place[], palette: Palette, props: ItemModels, rocks: NatureModels) {
   const root = new THREE.Group();
   root.name = 'places';
   const crateSize = new Map<string, THREE.Vector3>();
+  // Rock scans keep their texture, gradient-mapped onto the palette like the boulders.
+  const rockMaterials = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+  const rockMaterial = (source: THREE.MeshStandardMaterial) => {
+    let m = rockMaterials.get(source);
+    if (!m) {
+      m = source.clone();
+      m.vertexColors = false;
+      m.color.set(1, 1, 1);
+      applyRecolor(m, palette.vegetation.rock);
+      rockMaterials.set(source, m);
+    }
+    return m;
+  };
   for (const place of places) {
     const kit = createSiteKit({ ...place, spots: [] }, palette, props, `place:${place.id}`);
     const [hx, hz] = PLACE_KINDS[place.kind].half;
     // The plinth, down into the slope.
-    kit.box(hx * 2, place.plinthDepth, hz * 2, 0, -place.plinthDepth / 2, 0, 'concrete');
+    if (place.plinthDepth > 0) kit.box(hx * 2, place.plinthDepth, hz * 2, 0, -place.plinthDepth / 2, 0, 'concrete');
     for (const step of place.steps) {
       const h = step.top - step.bottom;
       kit.box(PLACE_STEP.width, h, PLACE_STEP.run, step.x, step.top - h / 2, step.z, 'concrete');
     }
     if (place.kind === 'ranger_hut') rangerHut(kit);
     else if (place.kind === 'outpost') outpost(kit);
-    else bunker(kit);
+    else if (place.kind === 'bunker') bunker(kit);
+    else root.add(rockShelter(place, rocks, rockMaterial, palette));
     const group = kit.finishStatic();
     // Crates: the scan for its kind, scaled to the collider.
     for (const spot of place.loot) {

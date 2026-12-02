@@ -42,3 +42,4 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - The Nearshore: a proper model (search CC0 / CC-BY sci-fi ships), its shadow sweeping over the islands, engine hum as it passes
 - Launch windows: only dock when the Nearshore is overhead (or within reach), so timing a launch to its pass matters
 - Radio Mast hold: something to defend the landing zone against once wildlife exists (§4 "defend the landing zone")
+- Real tunnel caves that go into a hill (needs holes in the terrain heightmap, or mesh terrain pieces); rock shelters stand in for now.

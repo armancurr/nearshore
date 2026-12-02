@@ -47,6 +47,10 @@ export const ROCKS: RockSource[] = [
   { id: 'rock_moss_set_01', triangles: 1400 },
   { id: 'rock_moss_set_02', triangles: 1400, pebbleTriangles: 160 },
   { id: 'boulder_01', triangles: 2600 },
+  // Cave walls and roofs (rock shelters, Phase 8): drawn 6–10 m wide, so more triangles.
+  { id: 'rock_face_02', triangles: 4000 },
+  { id: 'mountainside', triangles: 4000 },
+  { id: 'rock_07', triangles: 2400 },
 ];
 
 const OUT = resolve(import.meta.dirname, '../../apps/client/public/assets/rocks/rocks.glb');

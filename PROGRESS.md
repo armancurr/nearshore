@@ -77,7 +77,8 @@ Re-plan 2026-12-02: build the world solo first (map, escapes, the Nearshore, wor
 ## Phase 8 — The World
 
 - [x] Structures: ranger huts (timber cabin, porch, gable roof, chimney), outposts (two shipping containers under an awning, a radio mast) and concrete bunkers (sandbags, gun slits); seeded per island in `sim/places.ts`, off the trails on level-ish ground, door facing the trail, a plinth into the slope and steps that follow the ground down to it; colliders join the match world, trees are cleared round them; a soft fill light follows the player indoors
-- [ ] Caves, more lagoon dressing, docks
+- [x] Caves: rock shelters (one per island at most), backed into a slope and opening downhill: Poly Haven rock faces for walls, a slab roof with headroom checked against the floor, boulders heaped on the flanks and roof, a ring of stones round a dead fire; a crate and floor loot (`rock_shelter` table). Rocks are pieces in the sim layout (colliders) drawn from rocks.glb with the rock palette ramp
+- [ ] More lagoon dressing, docks
 - [x] Crates with random loot tables: items only lie in deliberate places now (shelves, tables, benches, crates), no trail scatter. Loot tables are content (`content/defs/loot.ts`: chance, rolls, weighted entries); `distributeLoot` puts every part this match's repairs need (plus a spare) and two of each tool on spots first, then rolls each spot's table; tools and the crowbar never go in a locked crate. Crates open with E; military crates are locked and take a crowbar (hold E)
 - [ ] Readable guide notes and part hints (moved from Phase 2)
 

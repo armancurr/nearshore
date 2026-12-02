@@ -3,7 +3,7 @@ import type { LootTableDef } from '../schema.ts';
 
 /**
  * Loot tables (§Phase 8), by the kind of spot: a place's surfaces (tables,
- * shelves, bunks) and its crates. What this match's escapes need is placed
+ * shelves, bunks, a cave floor) and its crates. What this match's escapes need is placed
  * first regardless (sim `guaranteedLoot`); these fill the rest.
  */
 export const lootTables: z.input<typeof LootTableDef>[] = [
@@ -42,6 +42,19 @@ export const lootTables: z.input<typeof LootTableDef>[] = [
       { item: 'crowbar', weight: 2 },
       { item: 'flashlight', weight: 1 },
       { item: 'gas_canister', weight: 1 },
+    ],
+  },
+  {
+    // Someone sheltered here: a camp's leftovers.
+    id: 'rock_shelter',
+    chance: 0.7,
+    rolls: [1, 1],
+    entries: [
+      { item: 'flashlight', weight: 3 },
+      { item: 'battery', weight: 2 },
+      { item: 'fuel_can', weight: 2 },
+      { item: 'gas_canister', weight: 1 },
+      { item: 'crowbar', weight: 1 },
     ],
   },
   {
