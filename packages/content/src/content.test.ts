@@ -8,13 +8,34 @@ describe('content bundle', () => {
 
   it('rejects duplicate ids', () => {
     const item = { id: 'dup', name: 'Dup', category: 'tool' } as const;
-    expect(() => ContentBundle.parse({ items: [item, item] })).toThrow(/duplicate/);
+    expect(() => ContentBundle.parse({ items: [item, item], vegetationSets: [] })).toThrow(/duplicate/);
   });
 
   it('rejects non-snake_case ids', () => {
     expect(() =>
-      ContentBundle.parse({ items: [{ id: 'Bad-Id', name: 'x', category: 'tool' }] }),
+      ContentBundle.parse({
+        items: [{ id: 'Bad-Id', name: 'x', category: 'tool' }],
+        vegetationSets: [],
+      }),
     ).toThrow();
+  });
+});
+
+describe('vegetation', () => {
+  const set = content.vegetationSets[0]!;
+  const layer = set.layers[0]!;
+
+  it('has a jungle set with tree layers', () => {
+    expect(set.id).toBe('jungle');
+    expect(set.layers.some((l) => l.category === 'tree')).toBe(true);
+  });
+
+  it('rejects inverted ranges and duplicate layer ids', () => {
+    const bad = (layers: unknown[]) =>
+      ContentBundle.parse({ items: [], vegetationSets: [{ id: 'x', name: 'X', layers }] });
+    expect(() => bad([{ ...layer, height: [10, 2] }])).toThrow();
+    expect(() => bad([{ ...layer, scale: [0, 1] }])).toThrow();
+    expect(() => bad([layer, layer])).toThrow(/duplicate/);
   });
 });
 

@@ -19,7 +19,12 @@ pnpm typecheck      # tsc in every workspace (TypeScript 7)
 pnpm test           # vitest across packages/*
 pnpm build          # client bundle + server dry-run bundle
 pnpm deploy:dev     # deploy the Worker to the dev environment
+pnpm --filter @nearshore/tools-assets nature <pack/glTF>   # rebuild nature.glb (tools/assets/README.md)
+pnpm --filter @nearshore/tools-assets terrain              # rebuild terrain textures (downloads CC0 sources)
+pnpm --filter @nearshore/tools-assets rocks                # rebuild rocks.glb from Poly Haven rock scans
 ```
+
+Play-test URL options: `?seed=N` (island), `?t=M` (start minute). `F3` stats, `[`/`]` clock speed; dev console has `nearshore.teleport(x, z)` / `nearshore.setMinute(m)` / `nearshore.terrain.trails`.
 
 ## Layout
 
@@ -39,7 +44,7 @@ Internal packages export TypeScript source directly (`"exports": "./src/index.ts
 ## Conventions
 
 - **Colors:** only in `apps/client/src/theme/palette.ts`. No hex colors in scene, gameplay or CSS. The HUD reads `--ui-*` CSS variables set from the palette.
-- **Art:** one low-poly style (Quaternius is the anchor). Search for free CC0 assets before modeling anything (§8).
+- **Art:** realistic-leaning (§3.1): eroded terrain with CC0 PBR ground textures (Poly Haven, ambientCG); models must hold up next to it. Search for free CC0 assets before modeling anything (§8).
 - **Server is authoritative.** Clients send inputs only; never trust the client (§7.6).
 - **Secrets:** the service/secret Supabase key lives only in Worker secrets. `.dev.vars` and `.env*` are gitignored.
 - Strict TS (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`). Prefer small pure functions in `sim` with unit tests.

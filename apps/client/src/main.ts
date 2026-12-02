@@ -2,16 +2,24 @@ import './style.css';
 import { PROTOCOL_VERSION, type HealthResponse } from '@nearshore/shared';
 import { contentHash } from '@nearshore/content';
 import { applyPaletteToCss, palette } from './theme/palette.ts';
-import { createScene } from './scene.ts';
+import { createHud } from './hud/hud.ts';
+import { optionsFromUrl, startGame } from './game.ts';
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL ?? 'http://localhost:8787';
 
 applyPaletteToCss(palette);
-createScene(document.querySelector<HTMLCanvasElement>('#scene')!);
 
 const $ = (id: string) => document.getElementById(id)!;
 $('protocol-version').textContent = `v${PROTOCOL_VERSION}`;
 $('content-hash').textContent = contentHash;
+
+const hud = createHud();
+startGame(document.querySelector<HTMLCanvasElement>('#scene')!, hud, optionsFromUrl()).catch(
+  (err: unknown) => {
+    console.error(err);
+    hud.setError(`Failed to start: ${err instanceof Error ? err.message : String(err)}`);
+  },
+);
 
 async function checkServer(): Promise<void> {
   const el = $('server-status');

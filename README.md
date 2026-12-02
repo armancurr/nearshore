@@ -8,11 +8,11 @@
 
 ---
 
-Nearshore is a first-person multiplayer survival race for up to 8 players, in a low-poly style. The colony world is collapsing. One rescue ship, the **Nearshore**, is still in orbit with **one empty seat**, and it leaves as soon as someone docks.
+Nearshore is a first-person multiplayer survival race for up to 8 players, with a realistic-leaning look. The colony world is collapsing. One rescue ship, the **Nearshore**, is still in orbit with **one empty seat**, and it leaves as soon as someone docks.
 
 Players spread across 8 jungle islands and have 30 minutes to scavenge parts, find repair guides, fix a broken escape route (space station, silo, sunken pod, sky tether, and others) and launch. Wildlife hunts them along the way, and rivals can knock them out, loot them and sabotage their repairs. The first player to dock wins. Everyone else goes down with the world.
 
-> **Status:** early development, Phase 0 (setup). See [PROGRESS.md](PROGRESS.md) and the full [game design document](docs/game-plan.md).
+> **Status:** early development, Phase 1 (walk the island). See [PROGRESS.md](PROGRESS.md) and the full [game design document](docs/game-plan.md).
 
 ## Match timeline
 
@@ -62,6 +62,12 @@ pnpm dev          # client at http://localhost:5173, server at http://localhost:
 | `pnpm test` | Run unit tests (vitest) |
 | `pnpm build` | Build the client and bundle the server |
 | `pnpm deploy:dev` | Deploy the server to the Cloudflare dev environment |
+
+### Playing the Phase 1 build
+
+Click the page to capture the mouse (or press any gamepad button). WASD / left stick to move, mouse / right stick to look, Shift to sprint, Space to jump, Esc to pause. `F3` (or `` ` ``) shows stats; `[` and `]` change the clock speed (×1, ×5, ×20, ×60) so you can watch dawn turn to night.
+
+URL options: `?seed=7` picks a different island, `?t=12` starts the clock at minute 12. In dev builds the console has `nearshore.teleport(x, z)` and `nearshore.setMinute(m)`.
 
 The client talks to `http://localhost:8787` by default. Set `VITE_SERVER_URL` in `apps/client/.env.local` to point it at a deployed server.
 

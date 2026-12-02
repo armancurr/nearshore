@@ -1,3 +1,41 @@
 # tools/assets
 
-`gltf-transform` scripts that turn downloaded packs into optimized GLBs (§8). Built when the first assets come in (Phase 1).
+`gltf-transform` scripts that turn downloaded packs into optimized GLBs (§6.4, §8). Source packs are not committed; record every pack in `assets/CREDITS.md` first.
+
+## Stylized Nature MegaKit
+
+1. Download the free **Standard** version from https://quaternius.com/packs/stylizednaturemegakit.html (CC0) and unzip it.
+2. Build the GLB:
+
+   ```sh
+   pnpm --filter @nearshore/tools-assets nature "/path/to/Stylized Nature MegaKit/glTF"
+   ```
+
+This writes `apps/client/public/assets/nature/nature.glb`: one root node per model (named after the file, e.g. `CommonTree_1`), shared textures stored once as 1024px WebP, geometry meshopt-compressed. Vegetation content definitions (`packages/content/src/defs/vegetation.ts`) refer to models by those node names.
+
+## Terrain textures
+
+```sh
+pnpm --filter @nearshore/tools-assets terrain
+```
+
+Downloads the CC0 ground textures listed in `build-terrain.ts` (`LAYERS`: Poly Haven and ambientCG, 1K) into `tools/assets/.cache/` and writes two 1024px WebP files per terrain layer to `apps/client/public/assets/terrain/`:
+
+- `<layer>_albedo.webp`: base color.
+- `<layer>_normal.webp`: OpenGL normal XY in RG and the height map in B (near-lossless, so the packed channels stay separate).
+
+The client loads them into two texture arrays (`apps/client/src/world/terrain.ts`, `TERRAIN_LAYERS` order). To swap a layer's texture, change its entry in `LAYERS`, rebuild, and update `assets/CREDITS.md`.
+
+## Rocks
+
+```sh
+pnpm --filter @nearshore/tools-assets rocks
+```
+
+Downloads the Poly Haven rock scans listed in `build-rocks.ts` (`ROCKS`, 1K glTF) into `tools/assets/.cache/models/` and writes `apps/client/public/assets/rocks/rocks.glb`:
+
+- Multi-rock sets are split into one root node per rock (`rock_moss_set_01_1`, …); single scans keep their id (`boulder_01`).
+- Each rock is simplified to its triangle budget (the scans are 5k–66k triangles) and normalized to a **1 m footprint**, centered, resting on y = 0, so a vegetation layer's `scale` is the rock's width in meters.
+- Sources with `pebbleTriangles` also get a very low-poly `<name>_pebble` copy for small scattered stones.
+
+The vegetation system loads `rocks.glb` next to `nature.glb`; content layers refer to rocks by node name.

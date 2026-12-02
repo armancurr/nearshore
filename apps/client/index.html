@@ -9,17 +9,38 @@
   </head>
   <body>
     <canvas id="scene"></canvas>
+
     <div id="hud">
-      <div class="hud-title">
-        <h1>NEARSHORE</h1>
-        <p>Eight strangers. One dying world. One seat off the globe.</p>
+      <div class="hud-clock" aria-live="off">
+        <span id="clock-time">30:00</span>
+        <span id="clock-phase" data-phase="day">Day</span>
+        <span id="clock-scale" hidden></span>
       </div>
-      <dl class="hud-status">
-        <div><dt>Server</dt><dd id="server-status">checking…</dd></div>
-        <div><dt>Protocol</dt><dd id="protocol-version"></dd></div>
-        <div><dt>Content</dt><dd id="content-hash"></dd></div>
-      </dl>
+      <div id="crosshair" class="crosshair" hidden></div>
+      <pre id="debug" class="hud-debug" hidden></pre>
     </div>
+
+    <div id="overlay" class="overlay" data-state="loading">
+      <div class="overlay-card">
+        <h1>NEARSHORE</h1>
+        <p class="tagline">Eight strangers. One dying world. One seat off the globe.</p>
+        <p id="overlay-action" class="overlay-action">Loading…</p>
+        <dl class="controls">
+          <div><dt>Move</dt><dd>W A S D · left stick</dd></div>
+          <div><dt>Look</dt><dd>Mouse · right stick</dd></div>
+          <div><dt>Sprint</dt><dd>Shift · L3 / LB</dd></div>
+          <div><dt>Jump</dt><dd>Space · A</dd></div>
+          <div><dt>Pause</dt><dd>Esc · Start</dd></div>
+          <div><dt>Debug</dt><dd>F3 / ` stats · [ ] time speed</dd></div>
+        </dl>
+        <dl class="hud-status">
+          <div><dt>Server</dt><dd id="server-status">checking…</dd></div>
+          <div><dt>Protocol</dt><dd id="protocol-version"></dd></div>
+          <div><dt>Content</dt><dd id="content-hash"></dd></div>
+        </dl>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

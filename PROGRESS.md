@@ -18,10 +18,23 @@ Phases from [docs/game-plan.md §10](docs/game-plan.md#10-build-plan-fast-phased
 - [x] Supabase dev project `nearshore-dev` (ap-southeast-1) created, linked, auth config pushed; guest sign-in verified
 - [x] GitHub repo: https://github.com/armancurr/nearshore (CI green)
 
-## Phase 1 — Walk the Island
+## Phase 1 — Walk the Island ✅
 
-- [ ] Input layer (pointer lock, keyboard, gamepad, action mapping)
-- [ ] First-person controller with Rapier (walk, sprint, jump, look)
-- [ ] Heightmap terrain, water, fog
-- [ ] Instanced vegetation from Stylized Nature MegaKit
-- [ ] Day/night cycle on the 30-minute match clock
+- [x] Input layer (pointer lock, keyboard, gamepad, action mapping) — `apps/client/src/input/`
+- [x] First-person controller with Rapier (walk, sprint, jump, look, swim) — movement rules in `sim/movement.ts`
+- [x] Heightmap terrain (seeded, deterministic `sim/terrain.ts`), water, fog, tree/rock colliders
+- [x] Realistic terrain pass (art direction changed from low-poly): hydraulic erosion (`sim/erosion.ts`), 1 m heightmap, chunked smooth-shaded mesh with a height-blended splat shader over CC0 photo textures (sand, grass, forest floor, triplanar rock, trail) — `client/world/terrain.ts`, textures built by `tools/assets/build-terrain.ts`
+- [x] Trails: rough dirt roads from beach trailheads to the summit and other peaks, planned with heading-aware A* (switchbacks, grade limits), cut in as a level tread with graded banks — `sim/trails.ts`; vegetation keeps clear via `trailClearance`; players spawn at a trailhead
+- [x] Natural hills: softer base shape, lighter hydraulic erosion plus thermal (talus) erosion so nothing is steeper than ~35–40° (no spires or knife-edge ridges); triplanar rock weighted by the true face normal (no streaks)
+- [x] Realistic grass: procedural instanced blade tufts (`client/world/grass.ts`, palette-driven colors, wind) replace the stylized grass clumps; scatter `clumping` grows grass in drifts and trees in groves
+- [x] Photoscanned rocks: CC0 Poly Haven rock scans, split, simplified (~1.4k tris; 160-tri pebbles) and normalized by `tools/assets/build-rocks.ts` into `rocks.glb`; replace the stylized boulders and pebbles; mushrooms removed
+- [x] Sea shader (`client/world/water.ts`): Gerstner swell on a camera-following polar grid, scrolling generated ripple normals, Fresnel sky reflection, sun/moon glint, crest scattering, and depth from the heightmap for clear shallows, deep-water color and shore foam
+- [x] World palette: 4-color swatches for sky, land and flora plus a blush-pink sea in `theme/palette.ts`; photo textures (terrain, rocks, foliage) are gradient-mapped onto swatch ramps (`client/world/recolor.ts`), procedural clouds in the sky dome
+- [x] Instanced vegetation from Stylized Nature MegaKit — `content` vegetation set + `sim/scatter.ts`, streamed by distance with shared wind/fade treatment and near-only shadow proxies
+- [x] Day/night cycle on the 30-minute match clock — `sim/day-night.ts` (dawn → day → dusk/night → collapse), sky dome with sun, moon and stars
+
+## Phase 2 — Scavenge
+
+- [ ] Interact (E), pickups, slot-based inventory, HUD
+- [ ] Crates and wrecks with random loot tables (content definitions)
+- [ ] Readable guide notes
