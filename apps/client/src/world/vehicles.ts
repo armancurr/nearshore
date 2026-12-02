@@ -177,21 +177,24 @@ export function createVehicles(
   const q = new THREE.Quaternion();
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
+  function waveUnder(x: number, z: number, seconds: number, camera: THREE.Vector3, swell: number): number {
+    const depth = SEA_LEVEL - archipelago.heightAt(x, z);
+    return swellHeight(x, z, seconds, depth, Math.hypot(x - camera.x, z - camera.z), swell);
+  }
+
   function placeOnWater(v: WaterVehicle, alpha: number, dt: number, seconds: number, camera: THREE.Vector3, swell: number) {
     const x = v.prev.x + (v.state.x - v.prev.x) * alpha;
     const z = v.prev.z + (v.state.z - v.prev.z) * alpha;
     const yaw = v.prev.yaw + (v.state.yaw - v.prev.yaw) * alpha;
-    const depth = SEA_LEVEL - archipelago.heightAt(x, z);
-    const dist = Math.hypot(x - camera.x, z - camera.z);
     // The swell under the bow, stern and both sides gives heave, pitch and roll.
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
     const half = v.hull.length * 0.42;
     const side = v.hull.beam * 0.44;
-    const bow = swellHeight(x + fx * half, z + fz * half, seconds, depth, dist, swell);
-    const stern = swellHeight(x - fx * half, z - fz * half, seconds, depth, dist, swell);
-    const right = swellHeight(x - fz * side, z + fx * side, seconds, depth, dist, swell);
-    const left = swellHeight(x + fz * side, z - fx * side, seconds, depth, dist, swell);
+    const bow = waveUnder(x + fx * half, z + fz * half, seconds, camera, swell);
+    const stern = waveUnder(x - fx * half, z - fz * half, seconds, camera, swell);
+    const right = waveUnder(x - fz * side, z + fx * side, seconds, camera, swell);
+    const left = waveUnder(x + fz * side, z - fx * side, seconds, camera, swell);
     const a = v.attitude;
     const speed = v.state.speed;
     const k = 1 - Math.exp(-(v.kind === 'jet_ski' ? 6 : 4) * dt);

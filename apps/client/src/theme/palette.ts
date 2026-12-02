@@ -1,15 +1,9 @@
 /**
  * Central palette (§3.1). THE ONLY place colors are defined.
  *
- * Every world color comes from the swatches chosen for the game (2026-12-02):
- * sky, land and flora (4 colors each); the sea is mixed from them. Colors
- * below are either a swatch or a `mix()` of two swatches, never a free hex.
- *
- * Photo textures (terrain, rock scans, nature-pack foliage) are not tinted
- * but *gradient-mapped*: their brightness detail is remapped onto a
- * dark → mid → light ramp built from the swatches, so a mossy rock keeps its
- * cracks and lichen but comes out in slate and mist, and leaves keep their
- * veins but come out plum and wine.
+ * Gradients coordinate ground and foliage. Photo scans supply fine surface
+ * detail, and the ramps preserve readable separation between soil, stone,
+ * plants and weather.
  *
  * Scene, gameplay and HUD code must read colors from here (or from shared
  * materials/uniforms built from here), never hard-code hex values.
@@ -268,44 +262,70 @@ export interface Palette {
 
 const { sky, land, flora } = swatches;
 
-/**
- * The ocean, mixed from the sky it mirrors rather than a blue of its own: a
- * dark petrol slate with a breath of plum out deep, a muted glacial teal over
- * the sand, and the sky's own teal on the reflections.
- */
+const coast = {
+  daySky: '#548bb2',
+  horizon: '#b9cfda',
+  mist: '#b5c4cb',
+  warmLight: '#fff0d9',
+  skyFill: '#c9deed',
+  groundFill: '#a39a81',
+  sandDark: '#756448',
+  sandMid: '#c2a775',
+  sandLight: '#e2d0a9',
+  soilDark: '#382e21',
+  soilMid: '#685943',
+  soilLight: '#a39373',
+  rockDark: '#444944',
+  rockMid: '#7d8378',
+  rockLight: '#bcbdae',
+  leafDark: '#283b25',
+  leafMid: '#546b32',
+  leafLight: '#98a964',
+  pineDark: '#233832',
+  pineMid: '#3a5c4a',
+  pineLight: '#8a9e71',
+  barkDark: '#392f26',
+  barkMid: '#6c5642',
+  barkLight: '#b4a188',
+  grassRoot: '#455531',
+  grassMid: '#748343',
+  grassTip: '#aabd69',
+  straw: '#b6a067',
+};
+
 const sea = {
-  ink: mix(mix(mix(sky.abyss, sky.dusk, 0.35), sky.glow, 0.12), flora.plum, 0.08),
-  shoal: mix(mix(sky.dusk, sky.glow, 0.55), land.slate, 0.2),
-  sheen: mix(sky.dusk, sky.glow, 0.35),
+  ink: '#244b61',
+  shoal: '#679f97',
+  sheen: '#84a9ba',
 };
 
 export const palette: Palette = {
   lighting: {
     dawn: {
-      skyTop: sky.night,
-      skyHorizon: mix(sky.glow, sky.dusk, 0.3),
+      skyTop: mix(coast.daySky, sky.dusk, 0.32),
+      skyHorizon: mix(coast.horizon, coast.warmLight, 0.32),
       fogNear: 60,
       fogFar: 720,
-      light: mix(flora.bone, sky.glow, 0.45),
-      lightIntensity: 1.6,
-      hemiSky: mix(sky.glow, sky.dusk, 0.5),
-      hemiGround: land.shadow,
-      hemiIntensity: 0.8,
-      cloudLit: mix(sky.glow, flora.bone, 0.35),
-      cloudShade: sky.dusk,
+      light: coast.warmLight,
+      lightIntensity: 1.8,
+      hemiSky: coast.skyFill,
+      hemiGround: coast.groundFill,
+      hemiIntensity: 1.25,
+      cloudLit: mix(coast.horizon, coast.warmLight, 0.65),
+      cloudShade: mix(coast.daySky, coast.mist, 0.55),
     },
     day: {
-      skyTop: mix(sky.dusk, sky.night, 0.35),
-      skyHorizon: sky.glow,
+      skyTop: coast.daySky,
+      skyHorizon: coast.horizon,
       fogNear: 90,
       fogFar: 1000,
-      light: mix(flora.bone, sky.glow, 0.15),
-      lightIntensity: 2.6,
-      hemiSky: mix(sky.glow, sky.dusk, 0.3),
-      hemiGround: land.shadow,
-      hemiIntensity: 1.1,
-      cloudLit: mix(sky.glow, flora.bone, 0.55),
-      cloudShade: mix(sky.dusk, sky.glow, 0.3),
+      light: coast.warmLight,
+      lightIntensity: 2.8,
+      hemiSky: coast.skyFill,
+      hemiGround: coast.groundFill,
+      hemiIntensity: 1.42,
+      cloudLit: flora.bone,
+      cloudShade: mix(coast.daySky, coast.mist, 0.7),
     },
     dusk: {
       skyTop: sky.abyss,
@@ -348,15 +368,15 @@ export const palette: Palette = {
     },
     /** Heavy overcast: the day key darkened under storm cloud (blended in by the weather). */
     storm: {
-      skyTop: mix(sky.dusk, land.slate, 0.5),
-      skyHorizon: mix(sky.dusk, land.mist, 0.3),
+      skyTop: mix(sky.dusk, coast.mist, 0.38),
+      skyHorizon: coast.mist,
       fogNear: 20,
       fogFar: 480,
-      light: mix(land.mist, sky.dusk, 0.3),
+      light: coast.skyFill,
       lightIntensity: 0.9,
-      hemiSky: mix(sky.dusk, land.mist, 0.4),
-      hemiGround: land.slate,
-      hemiIntensity: 1.05,
+      hemiSky: coast.mist,
+      hemiGround: coast.groundFill,
+      hemiIntensity: 1.3,
       cloudLit: mix(land.slate, land.mist, 0.35),
       cloudShade: mix(sky.night, land.shadow, 0.5),
     },
@@ -365,7 +385,7 @@ export const palette: Palette = {
     rain: mix(land.mist, sky.glow, 0.25),
     bolt: flora.bone,
     flash: mix(flora.bone, sky.glow, 0.35),
-    fog: mix(land.mist, sky.dusk, 0.45),
+    fog: coast.mist,
   },
   sunDisc: flora.bone,
   moonDisc: land.mist,
@@ -376,38 +396,37 @@ export const palette: Palette = {
     shallow: sea.shoal,
     scatter: mix(sky.glow, flora.bone, 0.2),
     reflectionTint: sea.sheen,
-    reflectionTintStrength: 0.5,
-    fogAmount: 0.45,
+    reflectionTintStrength: 0.22,
+    fogAmount: 0.78,
     foam: flora.bone,
-    clarity: 0.2,
+    clarity: 0.17,
     underwater: mix(sea.ink, sky.abyss, 0.3),
     underwaterFar: 28,
   },
   terrain: {
-    sand: { dark: land.clay, mid: mix(land.clay, land.mist, 0.55), light: land.mist },
-    // Ground under the grass field: close to the blades' roots, so the sward reads as one.
-    grass: { dark: mix(land.shadow, flora.plum, 0.2), mid: mix(land.slate, flora.plum, 0.22), light: mix(land.clay, flora.wine, 0.15) },
-    forest: { dark: land.shadow, mid: land.clay, light: mix(land.clay, land.mist, 0.35) },
-    rock: { dark: land.shadow, mid: mix(land.slate, land.clay, 0.4), light: mix(land.slate, land.mist, 0.7) },
-    trail: { dark: land.slate, mid: mix(land.clay, land.mist, 0.4), light: land.mist },
-    seabed: mix(land.slate, sea.ink, 0.5),
+    sand: { dark: coast.sandDark, mid: coast.sandMid, light: coast.sandLight },
+    grass: { dark: coast.leafDark, mid: coast.grassRoot, light: coast.grassMid },
+    forest: { dark: coast.soilDark, mid: coast.soilMid, light: coast.soilLight },
+    rock: { dark: coast.rockDark, mid: coast.rockMid, light: coast.rockLight },
+    trail: { dark: coast.soilMid, mid: coast.soilLight, light: coast.sandLight },
+    seabed: mix(coast.sandMid, sea.shoal, 0.48),
   },
   vegetation: {
-    foliage: { dark: flora.plum, mid: flora.wine, light: mix(flora.wine, flora.bone, 0.35) },
+    foliage: { dark: coast.leafDark, mid: coast.leafMid, light: coast.leafLight },
     blossom: { dark: flora.plum, mid: flora.wine, light: flora.bone },
-    conifer: { dark: flora.char, mid: flora.plum, light: flora.wine },
-    undergrowth: { dark: flora.plum, mid: flora.wine, light: mix(flora.wine, flora.bone, 0.3) },
+    conifer: { dark: coast.pineDark, mid: coast.pineMid, light: coast.pineLight },
+    undergrowth: { dark: coast.leafDark, mid: coast.leafMid, light: coast.grassTip },
     flowers: { dark: flora.wine, mid: mix(flora.wine, flora.bone, 0.5), light: flora.bone },
-    bark: { dark: flora.char, mid: mix(flora.char, flora.plum, 0.45), light: mix(flora.plum, flora.bone, 0.25) },
-    deadwood: { dark: flora.char, mid: mix(flora.char, flora.bone, 0.45), light: flora.bone },
-    rock: { dark: land.shadow, mid: mix(land.slate, land.mist, 0.25), light: mix(land.slate, land.mist, 0.7) },
+    bark: { dark: coast.barkDark, mid: coast.barkMid, light: coast.barkLight },
+    deadwood: { dark: coast.barkMid, mid: coast.barkLight, light: coast.sandLight },
+    rock: { dark: coast.rockDark, mid: coast.rockMid, light: coast.rockLight },
   },
   grass: {
-    root: mix(flora.plum, flora.wine, 0.4),
-    mid: mix(flora.wine, flora.bone, 0.2),
-    tip: mix(flora.wine, flora.bone, 0.55),
-    dryRoot: mix(flora.plum, land.clay, 0.5),
-    dryTip: mix(mix(flora.bone, flora.wine, 0.4), land.clay, 0.3),
+    root: coast.grassRoot,
+    mid: coast.grassMid,
+    tip: coast.grassTip,
+    dryRoot: coast.soilLight,
+    dryTip: coast.straw,
   },
   items: {
     ramps: {

@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { VegetationCategory, VegetationSetDef } from '@nearshore/content';
-import { scatterLayer, type Terrain } from '@nearshore/sim';
+import { scatterLayer, SEA_LEVEL, type Terrain } from '@nearshore/sim';
 import type { Palette, VegetationLook } from '../theme/palette.ts';
 import { rampColors, RECOLOR_GLSL, textureStats } from './recolor.ts';
 import { tameGltfMaterials } from './gltf-materials.ts';
+import type { WaterLighting } from './water.ts';
 
 /**
  * Instanced vegetation (§6.4): Stylized Nature MegaKit plants, photoscanned
@@ -64,6 +65,7 @@ const SHADOW_ONLY_LAYER = 1;
 export const PLANTS_URL = `${import.meta.env.BASE_URL}assets/plants/plants.glb`;
 /** Photoscanned rocks (tools/assets/build-rocks.ts): same layout, one root node per rock. */
 export const ROCKS_URL = `${import.meta.env.BASE_URL}assets/rocks/rocks.glb`;
+export const ULTRA_ROCKS_URL = `${import.meta.env.BASE_URL}assets/rocks/rocks-ultra.glb`;
 /** EZ-Tree trees and bushes (tools/assets/build-trees.ts): `<name>` near, `<name>_lod1` far. */
 export const TREES_URL = `${import.meta.env.BASE_URL}assets/trees/trees.glb`;
 
@@ -76,10 +78,10 @@ export interface ModelPart {
 
 export type NatureModels = Map<string, ModelPart[]>;
 
-export async function loadNatureModels(url: string): Promise<NatureModels> {
+export async function loadNatureModels(url: string, anisotropy: number): Promise<NatureModels> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(url);
-  tameGltfMaterials(gltf.scene);
+  tameGltfMaterials(gltf.scene, anisotropy);
   gltf.scene.updateMatrixWorld(true);
 
   const models: NatureModels = new Map();
@@ -146,6 +148,9 @@ interface Bucket {
 export interface VegetationOptions {
   /** Keep this circle clear of instances (e.g. the spawn point). */
   clearings?: readonly { x: number; z: number; radius: number }[];
+  lodScale?: number;
+  drawScale?: number;
+  reflections?: boolean;
 }
 
 export function buildVegetation(
@@ -158,8 +163,14 @@ export function buildVegetation(
   const vegetationGroup = new THREE.Group();
   vegetationGroup.name = 'vegetation';
   const time = { value: 0 };
+  const light = {
+    uLeafLightDirection: { value: new THREE.Vector3(0, 1, 0) },
+    uLeafLightColor: { value: new THREE.Color(0, 0, 0) },
+    uStormWind: { value: 0 },
+  };
   const materials = new Map<string, THREE.MeshStandardMaterial>();
   const clearings = options.clearings ?? [];
+  const drawScale = options.drawScale ?? 1;
 
   const materialFor = (part: ModelPart, category: VegetationCategory) => {
     const source = part.material;
@@ -178,7 +189,7 @@ export function buildVegetation(
           recolor = { dark: ramp[0], mid: ramp[1], light: ramp[2], stats: textureStats(mat.map) };
         }
       }
-      applyTreatment(mat, TREATMENT[category], time, recolor);
+      applyTreatment(mat, TREATMENT[category], drawScale, time, light, recolor);
       materials.set(key, mat);
     }
     return mat;
@@ -227,12 +238,14 @@ export function buildVegetation(
       groups.push(group);
 
       // Levels of detail: the model up close, then each `_lodN` variant from its distance on.
-      const levels: { parts: ModelPart[]; near: number; far: number }[] = [{ parts, near: 0, far: treatment.drawDistance }];
-      treatment.lods.forEach((distance, i) => {
+      const far = treatment.drawDistance * drawScale;
+      const levels: { parts: ModelPart[]; near: number; far: number }[] = [{ parts, near: 0, far }];
+      treatment.lods.forEach((threshold, i) => {
         const lodParts = models.get(`${modelName}_lod${i + 1}`);
         if (!lodParts) return;
+        const distance = threshold * (options.lodScale ?? 1);
         levels[levels.length - 1]!.far = distance;
-        levels.push({ parts: lodParts, near: distance, far: treatment.drawDistance });
+        levels.push({ parts: lodParts, near: distance, far });
       });
       for (const level of levels)
       for (const part of level.parts) {
@@ -265,14 +278,17 @@ export function buildVegetation(
   const lastStream = new THREE.Vector3(Infinity, 0, Infinity);
   const lastDir = new THREE.Vector3();
   const dir = new THREE.Vector3();
-  const maxDraw = Math.max(...Object.values(TREATMENT).map((t) => t.drawDistance));
+  const maxDraw = Math.max(...Object.values(TREATMENT).map((t) => t.drawDistance)) * drawScale;
   const x0 = terrain.originX;
   const z0 = terrain.originZ;
   const x1 = x0 + terrain.params.size;
   const z1 = z0 + terrain.params.size;
   let inRange = true;
+  let lastAspect = 0;
   const cullCamera = new THREE.PerspectiveCamera();
   const frustum = new THREE.Frustum();
+  const reflectionFrustum = options.reflections ? new THREE.Frustum() : null;
+  const mirror = new THREE.Matrix4().makeScale(1, -1, 1).setPosition(0, SEA_LEVEL * 2, 0);
   const projView = new THREE.Matrix4();
   const sphere = new THREE.Sphere();
 
@@ -289,6 +305,7 @@ export function buildVegetation(
     cullCamera.updateProjectionMatrix();
     projView.multiplyMatrices(cullCamera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projView);
+    if (reflectionFrustum) reflectionFrustum.setFromProjectionMatrix(projView.multiply(mirror));
   };
 
   const write = (mesh: THREE.InstancedMesh, g: Group, near: number, far: number, culled: boolean) => {
@@ -311,15 +328,19 @@ export function buildVegetation(
     group: vegetationGroup,
     instanceCount: groups.reduce((n, g) => n + g.xs.length, 0),
     /** Call after the camera's world matrix is up to date for this frame. */
-    update(camera: THREE.PerspectiveCamera, elapsedSeconds: number) {
+    update(camera: THREE.PerspectiveCamera, elapsedSeconds: number, lighting: Pick<WaterLighting, 'lightDir' | 'lightColor'>, storm: number) {
       time.value = elapsedSeconds;
+      light.uLeafLightDirection.value.copy(lighting.lightDir);
+      light.uLeafLightColor.value.copy(lighting.lightColor);
+      light.uStormWind.value = storm;
       const at = camera.position;
       camera.getWorldDirection(dir);
       const dx = at.x - lastStream.x;
       const dz = at.z - lastStream.z;
       const moved = dx * dx + dz * dz >= RESTREAM_DISTANCE * RESTREAM_DISTANCE;
       const turned = dir.dot(lastDir) < Math.cos(RESTREAM_TURN);
-      if (!moved && !turned) return;
+      if (!moved && !turned && camera.aspect === lastAspect) return;
+      lastAspect = camera.aspect;
       // A whole island out of draw range: empty its buffers once, then skip it.
       const ox = Math.max(x0 - at.x, 0, at.x - x1);
       const oz = Math.max(z0 - at.z, 0, at.z - z1);
@@ -336,13 +357,14 @@ export function buildVegetation(
           const iz = g.zs[i]! - at.z;
           const d = near ? Math.sqrt(ix * ix + iz * iz) : Infinity;
           g.dist[i] = d;
-          if (d >= t.drawDistance) {
+          if (d >= t.drawDistance * drawScale) {
             g.seen[i] = 0;
             continue;
           }
           sphere.center.set(g.xs[i]!, g.cys[i]!, g.zs[i]!);
           sphere.radius = g.radii[i]!;
-          g.seen[i] = frustum.intersectsSphere(sphere) ? 1 : 0;
+          g.seen[i] = frustum.intersectsSphere(sphere) ||
+            (at.y > SEA_LEVEL && reflectionFrustum?.intersectsSphere(sphere)) ? 1 : 0;
         }
         for (const b of g.buckets) {
           write(b.mesh, g, b.near, b.far, true);
@@ -394,12 +416,20 @@ interface Recolor {
 function applyTreatment(
   material: THREE.MeshStandardMaterial,
   t: Treatment,
+  drawScale: number,
   time: { value: number },
+  light: {
+    uLeafLightDirection: { value: THREE.Vector3 };
+    uLeafLightColor: { value: THREE.Color };
+    uStormWind: { value: number };
+  },
   recolor: Recolor | null,
 ): void {
-  const fadeEnd = t.drawDistance;
-  const fadeStart = t.drawDistance - t.fadeBand;
+  const fadeEnd = t.drawDistance * drawScale;
+  const fadeStart = fadeEnd - t.fadeBand * drawScale;
+  const leaves = material.alphaTest > 0 && material.side === THREE.DoubleSide;
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, light);
     shader.uniforms.uTime = time;
     shader.uniforms.uWind = { value: t.wind };
     shader.uniforms.uFade = { value: new THREE.Vector2(fadeStart, fadeEnd) };
@@ -422,7 +452,8 @@ function applyTreatment(
           '#include <map_fragment>',
           /* glsl */ `#ifdef USE_MAP
             vec4 sampledDiffuseColor = texture2D(map, vMapUv);
-            diffuseColor *= vec4(recolor(sampledDiffuseColor.rgb, uRampDark, uRampMid, uRampLight, uLumaStats), sampledDiffuseColor.a);
+            vec3 mapped = recolor(sampledDiffuseColor.rgb, uRampDark, uRampMid, uRampLight, uLumaStats);
+            diffuseColor *= vec4(mix(mapped, sampledDiffuseColor.rgb, 0.25), sampledDiffuseColor.a);
           #endif`,
         );
     }
@@ -437,8 +468,17 @@ function applyTreatment(
           vec2 leafTexel = vMapUv * vec2(textureSize(map, 0));
           vec2 leafDx = dFdx(leafTexel);
           vec2 leafDy = dFdy(leafTexel);
-          float leafMip = max(0.0, 0.5 * log2(max(dot(leafDx, leafDx), dot(leafDy, leafDy))));
-          diffuseColor.a *= 1.0 + leafMip * 0.28;
+          // An elongated sample across an edge-on card is not a reason to
+          // inflate its mask. Use the area footprint and cap compensation.
+          float leafArea = abs(leafDx.x * leafDy.y - leafDx.y * leafDy.x);
+          float leafMip = max(0.0, 0.5 * log2(max(leafArea, 1e-4)));
+          diffuseColor.a *= 1.0 + min(leafMip, 3.0) * 0.17;
+          ${leaves ? `
+          vec3 cardNormal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+          float cardFacing = abs(dot(cardNormal, normalize(vViewPosition)));
+          float closeCard = 1.0 - smoothstep(2.0, 12.0, length(vViewPosition));
+          diffuseColor.a *= mix(1.0, smoothstep(0.025, 0.14, cardFacing), closeCard);
+          ` : ''}
         #endif
         #include <alphatest_fragment>`,
       );
@@ -451,12 +491,27 @@ function applyTreatment(
         THREE.ShaderChunk.normal_fragment_begin.replace(/normal\s*\*=\s*faceDirection;/g, ''),
       );
     }
+    if (leaves) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+          uniform vec3 uLeafLightDirection;
+          uniform vec3 uLeafLightColor;`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          vec3 leafLight = normalize(mat3(viewMatrix) * uLeafLightDirection);
+          vec3 leafEye = normalize(vViewPosition);
+          float leafBacklight = max(dot(-leafEye, leafLight), 0.0);
+          float leafThickness = mix(0.35, 1.0, clamp(diffuseColor.g * 3.0, 0.0, 1.0));
+          float leafIncidence = 0.45 + 0.55 * abs(dot(normal, leafLight));
+          totalEmissiveRadiance += diffuseColor.rgb * uLeafLightColor
+            * leafBacklight * leafBacklight * leafThickness * leafIncidence * 0.24;`);
+    }
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
         uniform float uTime;
         uniform float uWind;
+        uniform float uStormWind;
         uniform vec2 uFade;`,
       )
       .replace(
@@ -469,7 +524,11 @@ function applyTreatment(
           float h = max(mvPosition.y - base.y, 0.0);
           float phase = uTime * 1.6 + base.x * 0.07 + base.z * 0.05;
           float gust = sin(phase) * 0.65 + sin(phase * 2.3 + 1.7) * 0.35;
-          mvPosition.xz += vec2(0.8, 0.6) * gust * uWind * pow(h, 1.5);
+          mvPosition.xz += vec2(0.8, 0.6) * gust * uWind * (1.0 + uStormWind * 1.5) * pow(h, 1.5);
+          ${leaves ? `
+          float leafPhase = dot(position, vec3(1.63, 0.47, 1.89)) + phase;
+          float flutter = sin(phase * 4.2 + leafPhase) + 0.38 * sin(phase * 7.6 + leafPhase * 1.8);
+          mvPosition.y += flutter * min(h * uWind * 0.38, 0.035) * (1.0 + uStormWind);` : ''}
           float fade = 1.0 - smoothstep(uFade.x, uFade.y, distance(base.xz, cameraPosition.xz));
           mvPosition.xyz = base + (mvPosition.xyz - base) * fade;
         #endif

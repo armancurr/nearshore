@@ -4,7 +4,7 @@
  *
  *   pnpm --filter @nearshore/tools-assets terrain
  *
- * Per layer it writes two 1024px WebP files to apps/client/public/assets/terrain/:
+ * Writes two WebP files per layer at 1K (terrain/) or 2K (terrain-ultra/):
  *   <layer>_albedo.webp  RGB base color (lossy)
  *   <layer>_normal.webp  RG = OpenGL normal XY, B = height (near-lossless, so
  *                        the channels don't bleed into each other)
@@ -30,8 +30,10 @@ export const LAYERS: Record<string, Source> = {
   trail: { site: 'polyhaven', id: 'rocky_trail' },
 };
 
-const SIZE = 1024;
-const OUT = resolve(import.meta.dirname, '../../apps/client/public/assets/terrain');
+const ULTRA = process.argv.includes('--ultra');
+const RESOLUTION = ULTRA ? 2 : 1;
+const SIZE = 1024 * RESOLUTION;
+const OUT = resolve(import.meta.dirname, '../../apps/client/public/assets', ULTRA ? 'terrain-ultra' : 'terrain');
 
 interface Maps {
   diffuse: string;
@@ -45,36 +47,37 @@ async function fetchMaps(source: Source): Promise<Maps> {
 
 /** ambientCG ships a zip per resolution with Color, NormalGL and Displacement JPGs. */
 async function fetchAmbientCg(id: string): Promise<Maps> {
-  const zip = await download(`https://ambientcg.com/get?file=${id}_1K-JPG.zip`, join(CACHE, `${id}_1K-JPG.zip`));
-  const dir = join(CACHE, `${id}_1K-JPG`);
+  const stem = `${id}_${RESOLUTION}K-JPG`;
+  const zip = await download(`https://ambientcg.com/get?file=${stem}.zip`, join(CACHE, `${stem}.zip`));
+  const dir = join(CACHE, stem);
   if (!existsSync(dir)) execFileSync('unzip', ['-q', '-o', zip, '-d', dir]);
   return {
-    diffuse: join(dir, `${id}_1K-JPG_Color.jpg`),
-    normal: join(dir, `${id}_1K-JPG_NormalGL.jpg`),
-    height: join(dir, `${id}_1K-JPG_Displacement.jpg`),
+    diffuse: join(dir, `${stem}_Color.jpg`),
+    normal: join(dir, `${stem}_NormalGL.jpg`),
+    height: join(dir, `${stem}_Displacement.jpg`),
   };
 }
 
 async function fetchPolyHaven(id: string): Promise<Maps> {
   const files = await polyHavenFiles(id);
+  const resolution = `${RESOLUTION}k`;
   const pick = (map: string) => {
-    const url = files[map]?.['1k']?.['jpg']?.url;
-    if (!url) throw new Error(`${id}: no 1k jpg for ${map}`);
-    return download(url, join(CACHE, `${id}_${map}_1k.jpg`));
+    const url = files[map]?.[resolution]?.['jpg']?.url;
+    if (!url) throw new Error(`${id}: no ${resolution} jpg for ${map}`);
+    return download(url, join(CACHE, `${id}_${map}_${resolution}.jpg`));
   };
-  return {
-    diffuse: await pick('Diffuse'),
-    normal: await pick('nor_gl'),
-    height: await pick('Displacement'),
-  };
+  const [diffuse, normal, height] = await Promise.all([pick('Diffuse'), pick('nor_gl'), pick('Displacement')]);
+  return { diffuse, normal, height };
 }
 
 async function main(): Promise<void> {
   mkdirSync(OUT, { recursive: true });
   mkdirSync(CACHE, { recursive: true });
 
-  for (const [layer, source] of Object.entries(LAYERS)) {
-    const maps = await fetchMaps(source);
+  const downloads = await Promise.all(Object.entries(LAYERS).map(async ([layer, source]) => ({
+    layer, source, maps: await fetchMaps(source),
+  })));
+  for (const { layer, source, maps } of downloads) {
 
     await sharp(maps.diffuse)
       .resize(SIZE, SIZE)

@@ -52,7 +52,7 @@ URL options: `?seed=7` picks a different island, `?t=12` starts the clock at min
 
 The client uses the page's origin. Local Vite proxies game API and WebSocket requests to Wrangler on loopback port 8787. Set `VITE_SERVER_URL` in `apps/client/.env.local` when using an external Worker.
 
-Use `?quality=performance` for a 1× resolution cap, `?quality=high` for sharper Retina rendering and shadows, or omit it for balanced. Press `F3` or use `?stats=1` to see frame timings and draw counters.
+Ultra is the default. It uses 2K terrain and rock scans, planar water reflections, finer grass, and 4096² shadows. Use `?quality=balanced` for a lighter mode on an M2, or `?quality=ultra&scale=0.65` to retain the Ultra materials at a smaller framebuffer. Other presets are `high` and `performance`. Press `F3` or use `?stats=1` to see timings and draw counters.
 
 ## Assets & credits
 

@@ -45,11 +45,14 @@ In development, open `http://localhost:5173`. Vite serves the browser and proxie
 
 ## Graphics and profiling
 
-| URL option | Resolution cap | Sun shadow map | Terrain filtering | Grass |
+| URL option | Resolution cap | Sun shadow map | Texture filtering | Grass |
 |---|---:|---:|---:|---|
 | `quality=performance` | 1× | 1024² | Up to 4× anisotropic | Wider-spaced blades, MSAA off |
-| `quality=balanced` or omitted | 1.5× | 2048² | Up to 8× anisotropic | Full density, MSAA requested |
+| `quality=balanced` | 1.5× | 2048² | Up to 8× anisotropic | Full density, MSAA requested |
 | `quality=high` | 2× | 3072² | Up to 16× anisotropic | Full density, MSAA requested |
+| `quality=ultra` or omitted | 3×, up to 12 MP | 4096² | 2K terrain scans and up to 16× anisotropic | Curved, twisted blades and translucent tips |
+
+Ultra captures planar reflections of the scene and distorts them with water normals. Its shoreline shader adds depth-dependent transparency, caustics and broken foam. Tree and bush LOD switches are 20% farther away, and ground materials include close-scale normal detail. Weather changes fog visibility, sky fill and terrain wetness in every mode. Use `scale=0.5` through `scale=1` to control the viewport resolution independently of the preset.
 
 Resolution also respects the display pixel ratio and filtering respects the WebGL capability. At Retina 2×, balanced shades 56.25% as many output pixels as the old 2× cap. Grass skips atlas, wind, and lighting work as early as its rejection criteria allow. The performance preset reduces the submitted grass triangles from about 4.7 million to 2.6 million by increasing lattice spacing while preserving the ring radii. The game shares one terrain material across islands. [WebGL back-buffer and batching guidance](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices)
 
@@ -59,7 +62,7 @@ The CPU already owns game simulation, input and network prediction while the GPU
 
 DLSS and Reflex use NVIDIA's native SDK and graphics APIs. This browser renderer can tune resolution, MSAA and anisotropy. Temporal upscaling would require a separate motion-vector and history pipeline with foliage and water testing. WebGL 2 offers no tessellation shader stages. Terrain chunk LODs and authored mesh LODs provide detail where it is visible. [NVIDIA Streamline](https://developer.nvidia.com/rtx/streamline) · [WebGL 2 specification](https://registry.khronos.org/webgl/specs/latest/2.0/)
 
-## Apple M2 smoke benchmark
+## Apple M2 smoke benchmark from the first render audit
 
 Headless Chrome reported the Apple M2 Metal backend. The browser rendered the seed 1 spawn at minute 5 with a 1440 × 900 CSS viewport and DPR 2. An independent animation-frame sampler took short runs in the paused view.
 
@@ -72,13 +75,15 @@ Headless Chrome reported the Apple M2 Metal backend. The browser rendered the se
 
 The results vary with browser load and profiling. They are a smoke comparison on one scene and one Mac. During the instrumented balanced run, the overlay reported about 57 ms of GPU render time and about 5.4 ms of CPU render submission. The next target is GPU workload in grass, water and shadows. A representative performance matrix would also cover movement, dense forest, storms, night, Safari and Windows integrated GPUs.
 
+A later M2 shoreline smoke scene with Ultra and planar reflections ran at about 12 FPS at 1872 × 1170 with fog. This is the highest-detail option. Use balanced for normal play on an M2. M5 and Pro Display hardware were outside the test environment.
+
 ## Asset assessment
 
 | Runtime payload | Approximate size | Existing approach |
 |---|---:|---|
 | Trees and bushes | 8.2 MiB | Procedural EZ-Tree models, WebP maps, three LODs per variant |
-| Terrain | 5.2 MiB | Five 1024² scanned ground layers with color and packed normal/height arrays |
-| Rocks | 3.9 MiB | Poly Haven scans, shared geometry and materials |
+| Terrain | 5.2 MiB standard, 20 MiB Ultra | Five scanned ground layers at 1024² or 2048² with color and packed normal/height arrays |
+| Rocks and driftwood | 3.9 MiB standard, 23.04 MiB Ultra | Poly Haven scans, higher mesh budgets and 2K maps on Ultra |
 | Marina | 2.5 MiB | Bundled piers and vehicles |
 | Item props | 1.5 MiB | Scan-backed models, runtime icons |
 | Plants | 1.1 MiB | Scan-based undergrowth and instancing |
@@ -94,3 +99,14 @@ node tools/repo-index/index.mjs read <sha256-or-prefix>
 ```
 
 The ignored `.nearshore-index/source.jsonl` stores one manifest record per indexed file and 100-line UTF-8 source chunks with paths, line spans and SHA-256 checksums. File and chunk lookups use this snapshot alone. Binary files have manifest checksums. A checksum identifies bytes and the chunk's `content` field carries the actual source. The build reads tracked paths from the working tree, skips symlinks and local environment credentials, and writes the snapshot atomically. Regenerate after edits or after staging new files to keep ranges and hashes current.
+
+
+## Coast and atmosphere
+
+The ocean adds five directional Gerstner components with independent wavelengths. Each component has phase `k · (D · x − c · t)`, with vertical sine displacement and horizontal cosine displacement. The latter crowds vertices towards the crest. A separate shallow run-up varies the waterline and the thin wet-sand film together. Boats sample the same wave function at bow, stern, port and starboard using local depth at each sample. This is an analytic surface and a visual buoyancy proxy. Exact shoaling, breaking-wave fluid dynamics and spray are outside the model. [NVIDIA GPU Gems water chapter](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models) · [Unreal Gerstner Water Waves](https://dev.epicgames.com/documentation/en-us/unreal-engine/simulating-waves-using-the-water-waves-asset-in-unreal-engine)
+
+Ultra reflects the scene through a clipped planar camera, including the sky and visible vegetation. Small wave normals distort that image. Fresnel reflection increases at grazing angles, GGX distributes sun and moon highlights, and refracted path length drives approximate Beer–Lambert absorption in the shallows. Water blends into the existing color buffer with scalar opacity. The underlying terrain does not receive full RGB scene-color refraction. Crests compress the wave grid where some foam forms, while the shoreline has a separate broken wash band. [Unreal Single Layer Water shading](https://dev.epicgames.com/documentation/unreal-engine/single-layer-water-shading-model-in-unreal-engine)
+
+Two cloud layers move with weather. Sun and moon rays sample gaps in procedural clouds and strengthen in mist, then weaken under heavy storms. These shafts are sky effects and appear in the water reflection. They do not cast volumetric shadows from individual trees or buildings. Clear daylight extends Ultra's fog distance and foliage coverage by up to 35%, and keeps terrain and tree detail 20% farther out. Fog and rain still pull visibility in. [NVIDIA volumetric light scattering](https://developer.nvidia.com/gpugems/gpugems3/part-ii-light-and-shadows/chapter-13-volumetric-light-scattering-post-process)
+
+Grass grows in clumps governed by terrain exposure, slope, clearing and canopy. Leaves have backlighting and higher-frequency flutter layered over branch sway. Clouds, grass, tree crowns and waves react to the same storm state. Leaf-card filtering uses the texture footprint area and suppresses grazing slivers at close range. The shore uses signed water depth for coverage, so foam disappears on the dry side while wet sand retains its sheen. Coastal scrub uses existing shrub variants and scanned foliage. Seeded high-water deposits add groups of pebbles and smaller driftwood while respecting trails and placement exclusions. The Ultra rock pack preserves all model IDs and raises prepared geometry budgets, including 1,400 → 7,000 triangles for a moss-rock variant and 2,600 → 13,000 for the primary boulder. [NVIDIA vegetation animation and shading](https://developer.nvidia.com/gpugems/gpugems3/part-iii-rendering/chapter-16-vegetation-procedural-animation-and-shading-crysis)

@@ -27,10 +27,10 @@ export interface ItemModels {
   createDecor(model: string, ramp: Ramp): THREE.Object3D;
 }
 
-export async function loadItemModels(items: readonly ItemDef[], palette: Palette): Promise<ItemModels> {
+export async function loadItemModels(items: readonly ItemDef[], palette: Palette, anisotropy: number): Promise<ItemModels> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(PROPS_URL);
-  tameGltfMaterials(gltf.scene);
+  tameGltfMaterials(gltf.scene, anisotropy);
   const scanned = new Map(gltf.scene.children.map((node) => [node.name, node]));
   const procedural = createProceduralProps(palette);
 

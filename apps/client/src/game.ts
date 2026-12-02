@@ -43,7 +43,7 @@ import { createSky } from './world/sky.ts';
 import { createTerrainMaterial, createTerrainMesh, loadTerrainTextures } from './world/terrain.ts';
 import { createGrassField } from './world/grass-field.ts';
 import { createGroundAtlas } from './world/ground-atlas.ts';
-import { buildVegetation, loadNatureModels, PLANTS_URL, ROCKS_URL, TREES_URL } from './world/vegetation.ts';
+import { buildVegetation, loadNatureModels, PLANTS_URL, ROCKS_URL, TREES_URL, ULTRA_ROCKS_URL } from './world/vegetation.ts';
 import { createWater } from './world/water.ts';
 import { createPiers, loadMarinaModels } from './world/marina.ts';
 import { createVehicles, VEHICLE_KINDS, type Vehicle } from './world/vehicles.ts';
@@ -148,6 +148,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     hud.setDebug('Sampling frame timings…');
   }
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality.antialias, powerPreference: 'high-performance' });
+  const anisotropy = Math.min(quality.anisotropy, renderer.capabilities.getMaxAnisotropy());
   const frameMetrics = createFrameMetrics(renderer.getContext());
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
@@ -156,9 +157,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1500);
+  const camera = new THREE.PerspectiveCamera(72, 1, 0.1, quality.detail ? 2300 : 1500);
 
-  const sky = createSky(scene, palette);
+  const sky = createSky(scene, palette, quality.detail);
   const shadowSize = Math.min(quality.shadowSize, renderer.capabilities.maxTextureSize);
   sky.light.shadow.mapSize.setScalar(shadowSize);
   const orbit = nearshoreOrbit(archipelago);
@@ -170,28 +171,34 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const weatherView = createWeatherView(scene, palette, (x, z) => archipelago.heightAt(x, z));
   let lastWeatherMs = 0;
   const groundAtlas = createGroundAtlas(archipelago, world.clearings);
-  const water = createWater(groundAtlas, palette);
+  const water = createWater(groundAtlas, palette, quality.detail);
   scene.add(water.mesh);
-  const grass = createGrassField(groundAtlas, palette, quality.grassSpacing);
+  const grass = createGrassField(groundAtlas, palette, quality.grassSpacing, quality.detail);
   scene.add(grass.group);
 
   hud.setLoading('Loading terrain and vegetation…');
   const [terrainTextures, plantModels, rockModels, treeModels, itemModels, marinaModels] = await Promise.all([
-    loadTerrainTextures(Math.min(quality.anisotropy, renderer.capabilities.getMaxAnisotropy())),
-    loadNatureModels(PLANTS_URL),
-    loadNatureModels(ROCKS_URL),
-    loadNatureModels(TREES_URL),
-    loadItemModels(content.items, palette),
-    loadMarinaModels(),
+    loadTerrainTextures(anisotropy, quality.detail),
+    loadNatureModels(PLANTS_URL, anisotropy),
+    loadNatureModels(quality.detail ? ULTRA_ROCKS_URL : ROCKS_URL, anisotropy),
+    loadNatureModels(TREES_URL, anisotropy),
+    loadItemModels(content.items, palette, anisotropy),
+    loadMarinaModels(anisotropy),
   ]);
-  const terrainMaterial = createTerrainMaterial(terrainTextures, palette);
-  for (const island of archipelago.islands) scene.add(createTerrainMesh(island.terrain, terrainMaterial));
+  const terrainSurface = createTerrainMaterial(terrainTextures, palette, quality.detail);
+  const lodScale = quality.detail ? 1.2 : 1;
+  for (const island of archipelago.islands) scene.add(createTerrainMesh(island.terrain, terrainSurface.material, lodScale));
 
   const models = new Map([...plantModels, ...rockModels, ...treeModels]);
   const vegetation = archipelago.islands.map((island) => {
     const set = content.vegetationSets.find((s) => s.id === island.vegetation);
     if (!set) throw new Error(`vegetation set "${island.vegetation}" missing from content`);
-    const v = buildVegetation(island.terrain, set, models, palette, { clearings: world.clearings });
+    const v = buildVegetation(island.terrain, set, models, palette, {
+      clearings: world.clearings,
+      lodScale,
+      drawScale: quality.detail ? 1.35 : 1,
+      reflections: quality.detail,
+    });
     scene.add(v.group);
     return v;
   });
@@ -274,7 +281,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = canvas;
-    renderer.setDrawingBufferSize(w, h, Math.min(window.devicePixelRatio, quality.pixelRatio));
+    if (w === 0 || h === 0) return;
+    // Keep Ultra within a 12 MP framebuffer even on large 5K/6K displays.
+    const bufferCap = Math.sqrt(12_000_000 / (w * h));
+    const pixelRatio = Math.min(window.devicePixelRatio, quality.pixelRatio, bufferCap) * quality.scale;
+    renderer.setDrawingBufferSize(w, h, pixelRatio);
+    water.resize(w, h, pixelRatio, renderer.capabilities.maxTextureSize);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     viewmodel.resize(w / h);
@@ -674,15 +686,18 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
     const skyState = skyStateAt(elapsedMs);
     sky.update(skyState, camera, feet, now / 1000, weather, weatherView.flash);
-    water.update(camera, sky.lighting, now / 1000, swellScale(weather));
-    grass.update(now / 1000);
+    const seconds = now / 1000;
+    const swell = swellScale(weather);
+    terrainSurface.updateWeather(seconds, swell, weather.rain, dt);
+    water.update(camera, sky.lighting, seconds, swell);
+    grass.update(seconds, sky.lighting, weather.storm);
     placesView.update(feet, dt);
     worldItems.update(camera.position);
     if (net) avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS));
 
     camera.updateMatrixWorld();
     camera.getWorldDirection(viewDir);
-    for (const v of vegetation) v.update(camera, now / 1000);
+    for (const v of vegetation) v.update(camera, seconds, sky.lighting, weather.storm);
     escapes.beginFrame(elapsedMs);
     const playing = !aboard && !ended;
     if (driving !== null && playing) {
@@ -742,6 +757,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       frameMetrics.reset();
       window.removeEventListener('resize', resize);
       input.dispose();
+      water.dispose();
       renderer.dispose();
     },
   };

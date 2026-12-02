@@ -22,7 +22,7 @@ export function createScanMaterials(palette: Palette) {
       m = source.clone();
       m.vertexColors = false;
       m.color.set(1, 1, 1);
-      applyRecolor(m, look === 'rock' ? palette.vegetation.rock : palette.vegetation.deadwood);
+      applyRecolor(m, look === 'rock' ? palette.vegetation.rock : palette.vegetation.deadwood, 0.4);
       cache.set(key, m);
     }
     return m;

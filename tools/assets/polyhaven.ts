@@ -29,14 +29,14 @@ export async function polyHavenFiles(id: string): Promise<PolyHavenFiles> {
   return (await res.json()) as PolyHavenFiles;
 }
 
-/** Downloads a Poly Haven model's 1k glTF with its buffers and textures; returns the .gltf path. */
-export async function fetchPolyHavenModel(id: string): Promise<string> {
-  const dir = join(CACHE, 'models', id);
+/** Downloads a Poly Haven glTF with its buffers and textures; returns the .gltf path. */
+export async function fetchPolyHavenModel(id: string, resolution: '1k' | '2k' = '1k'): Promise<string> {
+  const dir = join(CACHE, 'models', id, resolution === '1k' ? '' : resolution);
   const gltf = join(dir, `${id}.gltf`);
   if (existsSync(gltf)) return gltf;
-  const entry = (await polyHavenFiles(id))['gltf']?.['1k']?.['gltf'];
-  if (!entry) throw new Error(`${id}: no 1k glTF`);
-  for (const [path, file] of Object.entries(entry.include ?? {})) await download(file.url, join(dir, path));
+  const entry = (await polyHavenFiles(id))['gltf']?.[resolution]?.['gltf'];
+  if (!entry) throw new Error(`${id}: no ${resolution} glTF`);
+  await Promise.all(Object.entries(entry.include ?? {}).map(([path, file]) => download(file.url, join(dir, path))));
   // The .gltf last, so a cached .gltf means everything it references is there.
   return download(entry.url, gltf);
 }

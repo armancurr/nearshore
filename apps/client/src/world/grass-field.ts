@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Palette } from '../theme/palette.ts';
 import { GROUND_ATLAS_GLSL, groundAtlasUniforms, type GroundAtlas } from './ground-atlas.ts';
+import type { WaterLighting } from './water.ts';
 
 /**
  * GPU grass (§3.1 realism): individual blades planted around the camera.
@@ -38,15 +39,19 @@ const RINGS: readonly Ring[] = [
 /** Blend band between rings and at the far edge, in meters. */
 const HANDOFF = 5;
 
-export function createGrassField(ground: GroundAtlas, palette: Palette, spacingScale: number) {
+export function createGrassField(ground: GroundAtlas, palette: Palette, spacingScale: number, detail: boolean) {
   const g = palette.grass;
   const time = { value: 0 };
+  const wind = { value: 1 };
+  const sunDirection = { value: new THREE.Vector3(0, 1, 0) };
+  const sunColor = { value: new THREE.Color(0, 0, 0) };
   const atlas = groundAtlasUniforms(ground);
   const group = new THREE.Group();
   group.name = 'grass-field';
 
   const shared = {
     uTime: time,
+    uGrassWind: wind,
     uRoot: { value: new THREE.Color(g.root) },
     uMid: { value: new THREE.Color(g.mid) },
     uTip: { value: new THREE.Color(g.tip) },
@@ -58,6 +63,7 @@ export function createGrassField(ground: GroundAtlas, palette: Palette, spacingS
   for (const ring of RINGS) {
     const spacing = ring.spacing * spacingScale;
     const grid = Math.ceil(ring.grid / spacingScale / 2) * 2;
+    const segments = detail && ring.inner === 0 ? ring.segments + 1 : ring.segments;
     // Lambert: blades are matte; a specular sky sheen turns a meadow steel-grey.
     const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     material.onBeforeCompile = (shader) => {
@@ -67,22 +73,34 @@ export function createGrassField(ground: GroundAtlas, palette: Palette, spacingS
         uRing: { value: new THREE.Vector4(ring.inner, ring.outer, HANDOFF, ring.widen * spacingScale) },
       });
       Object.assign(shader.defines ?? (shader.defines = {}), atlas.defines);
+      if (detail) {
+        shader.defines.GRASS_DETAIL = 1;
+        Object.assign(shader.uniforms, { uGrassSunDirection: sunDirection, uGrassSunColor: sunColor });
+      }
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
         .replace('#include <beginnormal_vertex>', VERTEX_BLADE)
         .replace('#include <begin_vertex>', 'vec3 transformed = bladePos;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vGrassColor;')
+        .replace('#include <common>', `#include <common>
+          varying vec3 vGrassColor;
+          #ifdef GRASS_DETAIL
+            varying vec3 vGrassTransmission;
+          #endif`)
         .replace('#include <color_fragment>', 'diffuseColor.rgb *= vGrassColor;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          #ifdef GRASS_DETAIL
+            totalEmissiveRadiance += vGrassTransmission;
+          #endif`)
         // Both faces lit with the blade's own (rounded) normal.
         .replace(
           '#include <normal_fragment_begin>',
           THREE.ShaderChunk.normal_fragment_begin.replace(/normal\s*\*=\s*faceDirection;/g, ''),
         );
     };
-    material.customProgramCacheKey = () => `nearshore-grass-${ring.segments}`;
+    material.customProgramCacheKey = () => `nearshore-grass-${detail}`;
 
-    const mesh = new THREE.Mesh(createBladeGeometry(ring.segments, grid * grid), material);
+    const mesh = new THREE.Mesh(createBladeGeometry(segments, grid * grid), material);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
     mesh.castShadow = false;
@@ -92,8 +110,13 @@ export function createGrassField(ground: GroundAtlas, palette: Palette, spacingS
 
   return {
     group,
-    update(seconds: number) {
+    update(seconds: number, lighting: Pick<WaterLighting, 'lightDir' | 'lightColor'>, storm: number) {
       time.value = seconds;
+      wind.value = 1 + storm * 1.3;
+      if (detail) {
+        sunDirection.value.copy(lighting.lightDir);
+        sunColor.value.copy(lighting.lightColor);
+      }
     },
   };
 }
@@ -124,6 +147,7 @@ function createBladeGeometry(segments: number, count: number): THREE.InstancedBu
 const VERTEX_PARS = /* glsl */ `
   ${GROUND_ATLAS_GLSL}
   uniform float uTime;
+  uniform float uGrassWind;
   uniform float uSpacing;
   uniform int uGrid;
   uniform vec4 uRing;
@@ -133,6 +157,11 @@ const VERTEX_PARS = /* glsl */ `
   uniform vec3 uDryRoot;
   uniform vec3 uDryTip;
   varying vec3 vGrassColor;
+  #ifdef GRASS_DETAIL
+    uniform vec3 uGrassSunDirection;
+    uniform vec3 uGrassSunColor;
+    varying vec3 vGrassTransmission;
+  #endif
 
   uvec3 pcg3(uvec3 v) {
     v = v * 1664525u + 1013904223u;
@@ -161,6 +190,9 @@ const VERTEX_PARS = /* glsl */ `
     bladePos = vec3(0.0);
     objectNormal = vec3(0.0, 1.0, 0.0);
     vGrassColor = vec3(0.0);
+    #ifdef GRASS_DETAIL
+      vGrassTransmission = vec3(0.0);
+    #endif
     int gid = gl_InstanceID;
     ivec2 lattice = ivec2(gid % uGrid, gid / uGrid) - uGrid / 2;
     ivec2 cell = ivec2(floor(cameraPosition.xz / uSpacing)) + lattice;
@@ -176,10 +208,12 @@ const VERTEX_PARS = /* glsl */ `
     vec2 ground = groundSample(rootXZ);
     if (ground.y <= 0.0) return;
     float lush = patchNoise(rootXZ / 7.0, 3u);
-    if (h1.z > sqrt(ground.y) * mix(0.6, 1.0, lush)) return;
+    float tuft = smoothstep(0.29, 0.75, patchNoise(rootXZ / 1.7, 31u));
+    float density = clamp(sqrt(ground.y) * mix(0.22, 1.55, tuft) * mix(0.62, 1.15, lush), 0.0, 0.96);
+    if (h1.z > density) return;
     float dry = smoothstep(0.55, 0.85, patchNoise(rootXZ / 23.0, 5u));
 
-    float height = mix(0.22, 0.7, h2.x * h2.x) * mix(0.6, 1.15, lush) * (0.55 + 0.45 * ground.y);
+    float height = mix(0.17, 0.7, h2.x * h2.x) * mix(0.66, 1.15, lush) * mix(0.82, 1.12, tuft);
     float width = mix(0.008, 0.015, h2.y) * uRing.w;
     float facing = h2.y * 6.2831853;
     vec3 across = vec3(cos(facing), 0.0, sin(facing));
@@ -189,7 +223,7 @@ const VERTEX_PARS = /* glsl */ `
     vec2 windDir = normalize(vec2(0.8, 0.6));
     float wave = sin(dot(rootXZ, windDir) * 0.32 - uTime * 1.6) * 0.5 + 0.5;
     float flutter = sin(uTime * 4.3 + h1.x * 31.0) * 0.5 + 0.5;
-    float windAmount = wave * 0.45 + flutter * 0.12;
+    float windAmount = (wave * 0.45 + flutter * 0.12) * uGrassWind;
     vec3 leanDir = normalize(forward * (0.35 + h1.y * 0.5) + vec3(windDir.x, 0.0, windDir.y) * windAmount * 1.4 + vec3(1e-4));
     float lean = clamp(0.12 + h2.z * 0.3 + windAmount * 0.45, 0.0, 0.9);
 
@@ -202,7 +236,14 @@ const VERTEX_PARS = /* glsl */ `
     float u = 1.0 - t;
     bladePos = u * u * base + 2.0 * u * t * p1 + t * t * p2;
     vec3 tangent = normalize(2.0 * u * (p1 - base) + 2.0 * t * (p2 - p1) + vec3(0.0, 1e-4, 0.0));
-    bladePos += across * blade.x * width * (1.0 - t * 0.9);
+    #ifdef GRASS_DETAIL
+      float twist = (h1.x - 0.5) * t * 1.4;
+      across = across * cos(twist) + forward * sin(twist);
+      float taper = mix(0.72, 1.0, smoothstep(0.0, 0.24, t)) * pow(1.0 - t, 0.7);
+      bladePos += across * blade.x * width * taper;
+    #else
+      bladePos += across * blade.x * width * (1.0 - t * 0.9);
+    #endif
 
     // Rounded across its width, and bent toward the sky so a meadow lights softly.
     vec3 faceN = normalize(cross(across, tangent));
@@ -213,6 +254,14 @@ const VERTEX_PARS = /* glsl */ `
     vec3 color = t < 0.5 ? mix(root, mix(root, tip, 0.5), t * 2.0) : mix(mix(root, tip, 0.5), tip, t * 2.0 - 1.0);
     // Darker at the roots (self-shadowing in the sward), a touch of per-blade shade.
     vGrassColor = color * mix(0.62, 1.15, smoothstep(0.0, 0.8, t)) * (0.85 + 0.3 * h1.x);
+    #ifdef GRASS_DETAIL
+      // Thin leaf tips pick up light from behind, especially at low sun angles.
+      vec3 eye = normalize(cameraPosition - bladePos);
+      float backlight = max(dot(-eye, uGrassSunDirection), 0.0);
+      float thickness = smoothstep(0.28, 0.95, t);
+      float facingLight = abs(dot(faceN, uGrassSunDirection));
+      vGrassTransmission = tip * uGrassSunColor * backlight * backlight * thickness * facingLight * 0.19;
+    #endif
   }
 `;
 

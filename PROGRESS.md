@@ -123,3 +123,7 @@ Focus: performance, realism, looks. Switched off for now in `WORLD_FEATURES` (no
 ## Engineering and rendering audit
 
 Local play now uses one browser origin for the client, health and dev match sockets. Graphics presets tune Retina resolution, shadows, terrain filtering and grass density. F3 reports frame percentiles, CPU/GPU timings and renderer counters. See [the engineering audit](docs/engineering-audit.md) for the runtime map, asset assessment and SHA-256 source snapshot workflow.
+
+The Ultra pass adds 2K terrain scans, reflected shoreline water, finer grass blades, sharper model textures, and a daylight and fog palette that keeps surface details visible. Shared character movement adds wading drag, damped buoyancy, and controlled exits onto beaches.
+
+The coast and atmosphere pass adds shared wave run-up, wet-sand response, shoreline debris and scrub, a higher-detail Ultra rocks and driftwood pack, wind-driven leaf and cloud variation, sun and moon shafts, and extended clear-weather draw distance.
