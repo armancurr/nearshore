@@ -135,3 +135,5 @@ The opening screen previews the coast while assets and shaders load, then fades 
 The left-side graphics gear offers three presets. High keeps the Ultra look, Medium uses lighter rendering, and Low drops dynamic shadows and cuts terrain, grass and water workload. The browser remembers the choice, and the panel explains when applying it restarts the current run.
 
 High uses earlier distant LODs and a shorter view and shadow range. Each camera receives its own visible vegetation, and the ocean pass stops when the water leaves the view. The renderer explicitly outputs sRGB.
+
+Production solo loads can reuse generated terrain and trail data from IndexedDB. The cache retains two seeded worlds, automatically invalidates changed generator code, and falls back to generation if browser storage is unavailable.

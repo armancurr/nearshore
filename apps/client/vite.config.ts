@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 const publicAssets = fileURLToPath(new URL('./public/assets/', import.meta.url));
+const simSource = fileURLToPath(new URL('../../packages/sim/src/', import.meta.url));
 
 /** Fingerprint files Vite would otherwise copy to stable URLs. */
 function fingerprintAssets() {
@@ -21,10 +22,22 @@ function fingerprintAssets() {
   return files;
 }
 
+/** Any change to the generator invalidates cached terrain, including its dependencies. */
+function fingerprintWorld() {
+  const hash = createHash('sha256').update('terrain-snapshot-v1');
+  const paths = readdirSync(simSource, { recursive: true, encoding: 'utf8' })
+    .filter((path) => path.endsWith('.ts') && !path.endsWith('.test.ts')).sort();
+  for (const path of paths) hash.update(path).update('\0').update(readFileSync(resolve(simSource, path)));
+  return hash.digest('hex');
+}
+
 export default defineConfig(({ command }) => {
   const assets = command === 'build' ? fingerprintAssets() : {};
   return {
-    define: { __ASSET_PATHS__: JSON.stringify(assets) },
+    define: {
+      __ASSET_PATHS__: JSON.stringify(assets),
+      __WORLD_CACHE_VERSION__: JSON.stringify(command === 'build' ? fingerprintWorld() : ''),
+    },
     plugins: [{
       name: 'nearshore-immutable-assets',
       apply: 'build',

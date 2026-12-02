@@ -48,6 +48,7 @@ import { buildVegetation, loadNatureModels, PLANTS_URL, ROCKS_URL, TREES_URL, UL
 import { createWater, swellHeight } from './world/water.ts';
 import { createFootprints } from './world/footprints.ts';
 import { createShoreBirds } from './world/shore-birds.ts';
+import { loadSoloArchipelago } from './world/world-cache.ts';
 import { GROUND_DETAIL_LAYER } from './render/layers.ts';
 import { createPiers, loadMarinaModels } from './world/marina.ts';
 import { createVehicles, VEHICLE_KINDS, type Vehicle } from './world/vehicles.ts';
@@ -134,7 +135,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const seed = net ? net.first.seed : options.seed;
 
   hud.setLoading('Generating islands…');
-  const archipelago = generateArchipelago(seed);
+  const archipelago = net ? generateArchipelago(seed) : await loadSoloArchipelago(seed);
   const forced = net ? null : options.escapes;
   const escapeRules = forced === null || forced === 'all' ? content.escapes : content.escapes.filter((e) => forced.includes(e.id));
   // `?escapes=` brings escapes back for a play-test even while they're switched off.

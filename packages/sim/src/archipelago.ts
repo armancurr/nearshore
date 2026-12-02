@@ -2,9 +2,11 @@ import { deriveSeed } from './noise.ts';
 import {
   DEFAULT_ISLAND,
   generateIsland,
+  restoreTerrain,
   TRAIL_DISTANCE_MAX,
   type IslandParams,
   type Terrain,
+  type TerrainSnapshot,
   type Vec3,
 } from './terrain.ts';
 import { DEFAULT_TRAILS } from './trails.ts';
@@ -124,12 +126,40 @@ export interface Archipelago {
 export const islandSeed = (matchSeed: number, index: number) => deriveSeed(matchSeed, 50 + index);
 
 export function generateArchipelago(seed: number, specs: readonly IslandSpec[] = ISLANDS): Archipelago {
+  return assembleArchipelago(seed, specs, (spec, index) => generateIsland(islandSeed(seed, index), spec.params, spec.center));
+}
+
+export function snapshotArchipelago(world: Archipelago): TerrainSnapshot[] {
+  return world.islands.map(({ terrain: { heights, trailDistance, trails, sites } }) => ({ heights, trailDistance, trails, sites }));
+}
+
+/** Restores data from the default world generator using this build's island specs. */
+export function restoreArchipelago(seed: number, data: readonly TerrainSnapshot[]): Archipelago {
+  if (!Array.isArray(data) || data.length !== ISLANDS.length) throw new Error('Invalid cached island count');
+  return assembleArchipelago(seed, ISLANDS, (spec, index) => {
+    const terrain = data[index];
+    const size = spec.params.resolution ** 2;
+    if (!(terrain?.heights instanceof Float32Array) || terrain.heights.length !== size ||
+        !(terrain.trailDistance instanceof Float32Array) || terrain.trailDistance.length !== size ||
+        !Array.isArray(terrain.trails?.trails) || !Array.isArray(terrain.trails.trailheads) ||
+        !Array.isArray(terrain.trails.peaks) || !terrain.trails.summit || !terrain.sites?.summit) {
+      throw new Error('Invalid cached terrain');
+    }
+    return restoreTerrain(islandSeed(seed, index), spec.params, spec.center, terrain);
+  });
+}
+
+function assembleArchipelago(
+  seed: number,
+  specs: readonly IslandSpec[],
+  terrainFor: (spec: IslandSpec, index: number) => Terrain,
+): Archipelago {
   const islands: Island[] = specs.map((spec, index) => ({
     index,
     id: spec.id,
     name: spec.name,
     vegetation: spec.vegetation,
-    terrain: generateIsland(islandSeed(seed, index), spec.params, spec.center),
+    terrain: terrainFor(spec, index),
   }));
   const boxes = islands.map((island) => {
     const t = island.terrain;

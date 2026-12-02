@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateArchipelago, ISLANDS, OPEN_SEA_DEPTH } from './archipelago.ts';
+import { generateArchipelago, ISLANDS, OPEN_SEA_DEPTH, restoreArchipelago, snapshotArchipelago } from './archipelago.ts';
 import { SEA_LEVEL } from './terrain.ts';
 
 describe('archipelago', () => {
@@ -40,6 +40,27 @@ describe('archipelago', () => {
     for (let i = 0; i < a.islands.length; i++) {
       expect(b.islands[i]!.terrain.heights).toEqual(a.islands[i]!.terrain.heights);
     }
+  });
+
+  it('restores cached terrain and sampling from cloned data', () => {
+    const snapshot = snapshotArchipelago(a).map((terrain) => ({
+      ...terrain,
+      heights: terrain.heights.slice(),
+      trailDistance: terrain.trailDistance.slice(),
+    }));
+    const restored = restoreArchipelago(a.seed, snapshot);
+    expect(restored.bound).toBe(a.bound);
+    for (const island of a.islands) {
+      const original = island.terrain;
+      const restoredTerrain = restored.islands[island.index]!.terrain;
+      const { x, z } = original.trails.trailheads[0]!;
+      expect(restoredTerrain.sites).toEqual(original.sites);
+      expect(restoredTerrain.trails).toEqual(original.trails);
+      expect(restoredTerrain.heightAt(x, z)).toBe(original.heightAt(x, z));
+      expect(restoredTerrain.trailDistanceAt(x, z)).toBe(original.trailDistanceAt(x, z));
+      expect(restoredTerrain.normalAt(x, z)).toEqual(original.normalAt(x, z));
+    }
+    expect(() => restoreArchipelago(a.seed, snapshot.slice(1))).toThrow('Invalid cached island count');
   });
 
   it('cuts every escape slot: cliff pad high above the sea, lagoon under water, canopy clearing', () => {
