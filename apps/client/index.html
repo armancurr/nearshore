@@ -28,7 +28,9 @@
       <div id="crosshair" class="crosshair" hidden></div>
       <div id="prompt" class="hud-prompt" hidden>
         <kbd id="prompt-key">E</kbd><span id="prompt-text"></span>
+        <span id="prompt-bar" class="prompt-bar" hidden></span>
       </div>
+      <div id="countdown" class="hud-countdown" hidden aria-live="assertive"></div>
       <div id="toast" class="hud-toast" hidden></div>
       <div class="hud-inventory">
         <div id="held" class="hud-held" hidden>
@@ -39,6 +41,18 @@
       </div>
       <pre id="debug" class="hud-debug" hidden></pre>
     </div>
+
+    <section id="result" class="result" hidden aria-live="assertive">
+      <div class="result-card">
+        <h1 id="result-title"></h1>
+        <p id="result-text" class="result-text"></p>
+        <dl id="result-stats" class="result-stats"></dl>
+        <div class="result-actions">
+          <button id="result-again" type="button">New island</button>
+          <button id="result-retry" type="button">Same island again</button>
+        </div>
+      </div>
+    </section>
 
     <div id="overlay" class="overlay" data-state="loading">
       <div class="overlay-card">
@@ -51,6 +65,7 @@
           <div><dt>Sprint</dt><dd>Shift · L3 / LB</dd></div>
           <div><dt>Jump</dt><dd>Space · A</dd></div>
           <div><dt>Pick up</dt><dd>E · X</dd></div>
+          <div><dt>Repair</dt><dd>Hold E · X at a fault</dd></div>
           <div><dt>Drop</dt><dd>G · D-pad down</dd></div>
           <div><dt>Slots</dt><dd>1–6 · wheel · D-pad ◀ ▶ / RB</dd></div>
           <div><dt>Faults</dt><dd>Tab · Select</dd></div>

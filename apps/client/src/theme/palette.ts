@@ -174,6 +174,12 @@ export interface Palette {
     screenFixed: string;
     /** The control hut's ceiling lamp. */
     lamp: string;
+    /** Repair-spot status lamp over a broken fault (a fixed one uses `screenFixed`). */
+    faultLamp: string;
+    /** Rocket exhaust: the flame core, its outer glow, and the launch smoke. */
+    flameCore: string;
+    flame: string;
+    smoke: string;
     /** Gradient maps for site dressing scans (barrels, crates, generator), by model name. */
     decor: Record<string, Ramp>;
   };
@@ -342,6 +348,10 @@ export const palette: Palette = {
     screen: flora.wine,
     screenFixed: sky.glow,
     lamp: mix(flora.bone, sky.glow, 0.2),
+    faultLamp: mix(flora.wine, flora.bone, 0.2),
+    flameCore: mix(flora.bone, sky.glow, 0.15),
+    flame: mix(flora.wine, flora.bone, 0.45),
+    smoke: mix(land.mist, land.slate, 0.25),
     decor: {
       Barrel_01: { dark: flora.char, mid: mix(flora.plum, land.slate, 0.5), light: land.mist },
       portable_generator: { dark: flora.char, mid: mix(sky.dusk, land.slate, 0.4), light: land.mist },

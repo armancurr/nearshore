@@ -28,7 +28,21 @@ export interface FaultView {
   at: string;
   fixed: boolean;
   seconds: number;
+  /** Repair work done, 0–1. */
+  progress: number;
   needs: { label: string; icon: string | undefined; have: boolean; tool: boolean }[];
+}
+
+/** End of match screen (§3.2). */
+export interface ResultView {
+  outcome: 'escaped' | 'lost';
+  title: string;
+  text: string;
+  stats: { label: string; value: string }[];
+  /** New island. */
+  onAgain(): void;
+  /** Same island again. */
+  onRetry(): void;
 }
 
 export interface FaultsView {
@@ -51,6 +65,15 @@ export function createHud() {
   const prompt = $('prompt');
   const promptKey = $('prompt-key');
   const promptText = $('prompt-text');
+  const hudRoot = $('hud');
+  const promptBar = $('prompt-bar');
+  const countdown = $('countdown');
+  const result = $('result');
+  const resultTitle = $('result-title');
+  const resultText = $('result-text');
+  const resultStats = $('result-stats');
+  const resultAgain = $<HTMLButtonElement>('result-again');
+  const resultRetry = $<HTMLButtonElement>('result-retry');
   const toastEl = $('toast');
   const held = $('held');
   const heldName = $('held-name');
@@ -76,6 +99,39 @@ export function createHud() {
     setError(text: string) {
       overlayAction.textContent = text;
       overlay.dataset.state = 'error';
+    },
+    /** Big launch countdown in the middle of the screen (null hides it). */
+    setCountdown(text: string | null) {
+      countdown.hidden = text === null;
+      if (text !== null && countdown.textContent !== text) countdown.textContent = text;
+    },
+    /** Launch cinematic: only the clock and countdown stay on screen. */
+    setCinematic(on: boolean) {
+      if (hudRoot.hasAttribute('data-cinematic') !== on) hudRoot.toggleAttribute('data-cinematic', on);
+    },
+    /** The end-of-match screen; hides the rest of the HUD. */
+    showResult(view: ResultView) {
+      overlay.hidden = true;
+      crosshair.hidden = true;
+      prompt.hidden = true;
+      result.dataset.outcome = view.outcome;
+      resultTitle.textContent = view.title;
+      resultText.textContent = view.text;
+      resultStats.replaceChildren(
+        ...view.stats.map((s) => {
+          const row = document.createElement('div');
+          const dt = document.createElement('dt');
+          dt.textContent = s.label;
+          const dd = document.createElement('dd');
+          dd.textContent = s.value;
+          row.append(dt, dd);
+          return row;
+        }),
+      );
+      resultAgain.onclick = view.onAgain;
+      resultRetry.onclick = view.onRetry;
+      result.hidden = false;
+      hudRoot.setAttribute('data-ended', '');
     },
     /** Shows the pause/start overlay when not playing. */
     setPlaying(playing: boolean) {
@@ -138,9 +194,12 @@ export function createHud() {
         heldDescription.textContent = item.description;
       }
     },
-    /** "E  Pick up Fuel Can" under the crosshair; `blocked` shows it as not possible. */
-    setPrompt(text: string | null, keyLabel = 'E', blocked = false) {
-      const key = text === null ? '' : `${keyLabel}|${text}|${blocked}`;
+    /**
+     * "E  Pick up Fuel Can" under the crosshair; `blocked` shows it as not
+     * possible, `progress` (0–1) adds a bar for hold-to-repair.
+     */
+    setPrompt(text: string | null, keyLabel = 'E', blocked = false, progress?: number) {
+      const key = text === null ? '' : `${keyLabel}|${text}|${blocked}|${progress?.toFixed(3) ?? ''}`;
       if (key === lastPrompt) return;
       lastPrompt = key;
       prompt.hidden = text === null;
@@ -148,6 +207,8 @@ export function createHud() {
       promptKey.textContent = keyLabel;
       promptText.textContent = text;
       prompt.toggleAttribute('data-blocked', blocked);
+      promptBar.hidden = progress === undefined;
+      promptBar.style.setProperty('--progress', String(progress ?? 0));
     },
     /** A short message that fades on its own. */
     toast(text: string, tone: 'info' | 'warn' = 'info') {
@@ -178,6 +239,7 @@ export function createHud() {
         ...view.faults.map((f) => {
           const li = document.createElement('li');
           if (f.fixed) li.dataset.fixed = '';
+          else if (f.progress > 0) li.style.setProperty('--progress', String(f.progress));
           const head = document.createElement('div');
           head.className = 'fault-head';
           const name = document.createElement('strong');
@@ -208,7 +270,7 @@ export function createHud() {
             }
             const time = document.createElement('li');
             time.className = 'fault-time';
-            time.textContent = `~${f.seconds} s`;
+            time.textContent = f.progress > 0 ? `${Math.round(f.progress * 100)}% · ~${Math.ceil(f.seconds * (1 - f.progress))} s left` : `~${f.seconds} s`;
             needs.append(time);
             li.append(needs);
           }

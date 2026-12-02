@@ -114,7 +114,9 @@ export const FaultDef = z.object({
   symptom: z.string().min(1),
   /** Where on the site the fault is, e.g. "Rocket, engine bay". */
   at: z.string().min(1),
-  /** The proper fix: parts used up, the tool it takes, and how long it takes. */
+  /** The site's repair point for this fault (the site layout places it), e.g. "engine_bay". */
+  spot: ContentId,
+  /** The fix: parts used up, the tool it takes, and how long it takes. */
   repair: z.object({
     parts: z.array(PartNeed).default([]),
     tool: ContentId.optional(),
@@ -132,6 +134,16 @@ export const EscapeDef = z
     /** How many faults are broken each match, [min, max]. */
     faultCount: Range.refine(([min]) => Number.isInteger(min) && min >= 1, 'faultCount must be whole and ≥ 1'),
     faults: z.array(FaultDef).min(1),
+    /** The launch, once every fault is fixed. */
+    launch: z
+      .object({
+        /** Site spot where the player boards and starts the launch. */
+        spot: ContentId,
+        /** Prompt at that spot, e.g. "Board the rocket". */
+        prompt: z.string().min(1),
+        /** Countdown from boarding to liftoff (the escape happens at zero). */
+        countdownSeconds: z.number().positive().max(120),
+      }),
   })
   .refine((e) => e.faultCount[1] <= e.faults.length, {
     message: 'faultCount max is larger than the fault pool',

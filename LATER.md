@@ -27,3 +27,6 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Escape site layouts as content (component positions, colliders, interaction points) instead of a client builder per escape (`world/station.ts`), so new escapes stay definition-only.
 - Station art pass: realistic rocket, tower and hut (search CC0/CC-BY first), concrete texture on the pad, warning stripes, signage; rocket visible from the beaches as a landmark.
 - Per-fault inspection points (look at the engine bay, the cable tray) instead of one console; symptoms you can see in the world (sparking leads, a gauge on empty).
+- Quick vs proper fixes (dropped from Phase 3 for now): e.g. a content-defined bodge per fault with fewer parts/tools and a seeded chance to fail during the launch countdown, after which it needs a proper fix.
+- Launch polish: a lift ride up the tower instead of a cut to the pad camera, launch sound and rumble, the rocket and exhaust seen from across the island (§5.3 visible launches), soft particles so smoke doesn't clip into the pad.
+- Repair feel: per-fault animations (hands, sparks, the fuel hose), a sound per repair, sabotage hooks on partly done repairs (Phase 4).

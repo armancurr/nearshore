@@ -430,3 +430,142 @@ body {
   padding-left: 8px;
   color: var(--ui-textMuted);
 }
+
+/* Hold-to-repair progress, along the bottom of the prompt. */
+.hud-prompt {
+  overflow: hidden;
+}
+
+.prompt-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: calc(var(--progress, 0) * 100%);
+  background: var(--ui-have);
+}
+
+/* Partly repaired fault: the marker fills toward fixed. */
+#faults-list > li[style*='--progress'] {
+  border-image: linear-gradient(
+      to top,
+      var(--ui-have) calc(var(--progress) * 100%),
+      var(--ui-fault) calc(var(--progress) * 100%)
+    )
+    1;
+}
+
+/* Launch countdown. */
+.hud-countdown {
+  position: absolute;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: ui-monospace, monospace;
+  font-size: clamp(40px, 9vw, 96px);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-shadow: 0 2px 18px var(--ui-overlay);
+  white-space: nowrap;
+}
+
+#hud[data-ended] > :not(.hud-clock) {
+  display: none;
+}
+
+/* End of match. */
+.result {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--ui-overlay);
+  animation: result-in 1.2s ease-out both;
+}
+
+@keyframes result-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.result-card {
+  width: min(480px, 100%);
+  display: grid;
+  gap: 16px;
+  text-align: center;
+}
+
+.result-card h1 {
+  margin: 0;
+  font-size: clamp(30px, 7vw, 56px);
+  letter-spacing: 0.22em;
+  font-weight: 800;
+}
+
+.result[data-outcome='escaped'] h1 {
+  color: var(--ui-ok);
+}
+
+.result[data-outcome='lost'] h1 {
+  color: var(--ui-error);
+}
+
+.result-text {
+  margin: -6px 0 0;
+  color: var(--ui-textMuted);
+}
+
+.result-stats {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--ui-panel);
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.result-stats div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.result-stats dt {
+  color: var(--ui-textMuted);
+}
+
+.result-stats dd {
+  margin: 0;
+  font-family: ui-monospace, monospace;
+}
+
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.result-actions button {
+  font: inherit;
+  font-weight: 600;
+  padding: 10px 18px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-slotSelected);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  cursor: pointer;
+}
+
+.result-actions button:hover,
+.result-actions button:focus-visible {
+  background: var(--ui-slot);
+  outline: 2px solid var(--ui-slotSelected);
+}
+
+#hud[data-cinematic] > :not(.hud-clock):not(.hud-countdown) {
+  display: none;
+}

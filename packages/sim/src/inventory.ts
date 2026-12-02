@@ -90,3 +90,24 @@ export function removeAt(inv: Inventory, slot: number): { inventory: Inventory; 
   if (!entry) return null;
   return { inventory: { capacity: inv.capacity, entries: inv.entries.filter((e) => e !== entry) }, entry };
 }
+
+/** How many of `item` the inventory holds. */
+export function countItem(inv: Inventory, item: string): number {
+  return inv.entries.reduce((n, e) => n + (e.item === item ? 1 : 0), 0);
+}
+
+/**
+ * Removes `count` of each listed item (repairs use parts up). Returns null,
+ * changing nothing, if any of them is short.
+ */
+export function removeItems(inv: Inventory, needs: readonly { item: string; count: number }[]): Inventory | null {
+  let entries = inv.entries;
+  for (const need of needs) {
+    for (let i = 0; i < need.count; i++) {
+      const at = entries.findIndex((e) => e.item === need.item);
+      if (at < 0) return null;
+      entries = entries.filter((_, j) => j !== at);
+    }
+  }
+  return { capacity: inv.capacity, entries };
+}
