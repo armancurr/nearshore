@@ -23,14 +23,16 @@ interface Treatment {
   shadowDistance: number;
   /** Sway strength; displacement grows with height above the base. */
   wind: number;
+  /** Models with `<name>_lod1`, `<name>_lod2` variants switch to them beyond these distances. */
+  lods: readonly number[];
 }
 
 const TREATMENT: Record<VegetationCategory, Treatment> = {
-  tree: { drawDistance: 240, shadowDistance: 70, wind: 0.0035 },
-  rock: { drawDistance: 240, shadowDistance: 60, wind: 0 },
-  bush: { drawDistance: 110, shadowDistance: 35, wind: 0.02 },
-  ground: { drawDistance: 55, shadowDistance: 0, wind: 0.05 },
-  grass: { drawDistance: 48, shadowDistance: 0, wind: 0.35 },
+  tree: { drawDistance: 240, shadowDistance: 70, wind: 0.0035, lods: [45, 110] },
+  rock: { drawDistance: 240, shadowDistance: 60, wind: 0, lods: [] },
+  bush: { drawDistance: 110, shadowDistance: 35, wind: 0.02, lods: [18, 50] },
+  ground: { drawDistance: 55, shadowDistance: 0, wind: 0.05, lods: [] },
+  grass: { drawDistance: 48, shadowDistance: 0, wind: 0.35, lods: [] },
 };
 
 /** Re-stream instances after the camera moves this far. */
@@ -39,9 +41,12 @@ const RESTREAM_DISTANCE = 3;
 /** Layer 1 is seen by the sun's shadow camera but not by the player camera. */
 const SHADOW_ONLY_LAYER = 1;
 
-export const NATURE_URL = `${import.meta.env.BASE_URL}assets/nature/nature.glb`;
+/** Photoscanned ground plants (tools/assets/build-plants.ts): one root node per variant. */
+export const PLANTS_URL = `${import.meta.env.BASE_URL}assets/plants/plants.glb`;
 /** Photoscanned rocks (tools/assets/build-rocks.ts): same layout, one root node per rock. */
 export const ROCKS_URL = `${import.meta.env.BASE_URL}assets/rocks/rocks.glb`;
+/** EZ-Tree trees and bushes (tools/assets/build-trees.ts): `<name>` near, `<name>_lod1` far. */
+export const TREES_URL = `${import.meta.env.BASE_URL}assets/trees/trees.glb`;
 
 export interface ModelPart {
   geometry: THREE.BufferGeometry;
@@ -52,7 +57,7 @@ export interface ModelPart {
 
 export type NatureModels = Map<string, ModelPart[]>;
 
-export async function loadNatureModels(url: string = NATURE_URL): Promise<NatureModels> {
+export async function loadNatureModels(url: string): Promise<NatureModels> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(url);
   gltf.scene.updateMatrixWorld(true);
@@ -102,6 +107,9 @@ interface Bucket {
   zs: Float32Array;
   mesh: THREE.InstancedMesh;
   shadow: THREE.InstancedMesh | null;
+  /** Distance band this bucket draws, in meters [min, max). */
+  near: number;
+  far: number;
 }
 
 export interface VegetationOptions {
@@ -162,12 +170,12 @@ export function buildVegetation(
 
     layer.models.forEach((modelName, modelIndex) => {
       const parts = models.get(modelName);
-      if (!parts) throw new Error(`vegetation layer "${layer.id}": model "${modelName}" not in nature.glb`);
+      if (!parts) throw new Error(`vegetation layer "${layer.id}": model "${modelName}" not in any loaded model pack`);
       const mine = placements.filter((p) => p.model === modelIndex);
       if (mine.length === 0) return;
 
       if (layer.category === 'tree') {
-        const look = /pine/i.test(modelName) ? 'conifer' : /dead/i.test(modelName) ? null : 'foliage';
+        const look = /pine/i.test(modelName) ? 'conifer' : /dead|snag/i.test(modelName) ? null : 'foliage';
         const crown = crownOf(parts);
         if (look && crown) {
           const color = rampColors(palette.vegetation[look])[0];
@@ -195,7 +203,16 @@ export function buildVegetation(
         zs[i] = p.z;
       });
 
-      for (const part of parts) {
+      // Levels of detail: the model up close, then each `_lodN` variant from its distance on.
+      const levels: { parts: ModelPart[]; near: number; far: number }[] = [{ parts, near: 0, far: treatment.drawDistance }];
+      treatment.lods.forEach((distance, i) => {
+        const lodParts = models.get(`${modelName}_lod${i + 1}`);
+        if (!lodParts) return;
+        levels[levels.length - 1]!.far = distance;
+        levels.push({ parts: lodParts, near: distance, far: treatment.drawDistance });
+      });
+      for (const level of levels)
+      for (const part of level.parts) {
         const material = materialFor(part, layer.category);
         const mesh = new THREE.InstancedMesh(part.geometry, material, mine.length);
         mesh.count = 0;
@@ -217,7 +234,7 @@ export function buildVegetation(
           shadow.name = `${mesh.name}:shadow`;
           group.add(shadow);
         }
-        buckets.push({ category: layer.category, matrices, xs, zs, mesh, shadow });
+        buckets.push({ category: layer.category, matrices, xs, zs, mesh, shadow, near: level.near, far: level.far });
       }
     });
   });
@@ -232,14 +249,16 @@ export function buildVegetation(
   const z1 = z0 + terrain.params.size;
   let inRange = true;
 
-  const stream = (mesh: THREE.InstancedMesh, b: Bucket, x: number, z: number, range: number) => {
+  const stream = (mesh: THREE.InstancedMesh, b: Bucket, x: number, z: number, from: number, range: number) => {
     const r2 = range * range;
+    const f2 = from * from;
     const dst = mesh.instanceMatrix.array as Float32Array;
     let count = 0;
     for (let i = 0; i < b.xs.length; i++) {
       const dx = b.xs[i]! - x;
       const dz = b.zs[i]! - z;
-      if (dx * dx + dz * dz > r2) continue;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= r2 || d2 < f2) continue;
       dst.set(b.matrices.subarray(i * 16, i * 16 + 16), count * 16);
       count++;
     }
@@ -266,8 +285,8 @@ export function buildVegetation(
       inRange = near;
       for (const b of buckets) {
         const t = TREATMENT[b.category];
-        stream(b.mesh, b, camera.x, camera.z, t.drawDistance);
-        if (b.shadow) stream(b.shadow, b, camera.x, camera.z, t.shadowDistance);
+        stream(b.mesh, b, camera.x, camera.z, b.near, b.far);
+        if (b.shadow) stream(b.shadow, b, camera.x, camera.z, b.near, Math.min(b.far, t.shadowDistance));
       }
     },
   };
@@ -328,7 +347,8 @@ function createFarCanopy(crowns: readonly { matrix: THREE.Matrix4; color: THREE.
 /** Which palette ramp a nature-pack or rock-scan material gets, by material name. */
 function lookFor(materialName: string): VegetationLook {
   if (/rock|boulder/i.test(materialName)) return 'rock';
-  if (/flower/i.test(materialName)) return 'flowers';
+  if (/^leaves_(oak|ash|aspen)/i.test(materialName)) return 'foliage';
+  if (/flower|periwinkle/i.test(materialName)) return 'flowers';
   if (/bark_deadtree/i.test(materialName)) return 'deadwood';
   if (/bark/i.test(materialName)) return 'bark';
   if (/pine/i.test(materialName)) return 'conifer';
@@ -384,6 +404,14 @@ function applyTreatment(
           #endif`,
         );
     }
+    if (material.side === THREE.DoubleSide) {
+      // Leaf cards: light both faces with the crown normal (no back-face flip,
+      // which would turn every card facing away from the camera black).
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        THREE.ShaderChunk.normal_fragment_begin.replace(/normal\s*\*=\s*faceDirection;/g, ''),
+      );
+    }
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -410,5 +438,6 @@ function applyTreatment(
         gl_Position = projectionMatrix * mvPosition;`,
       );
   };
-  material.customProgramCacheKey = () => (recolor ? 'nearshore-vegetation-recolor' : 'nearshore-vegetation');
+  const sided = material.side === THREE.DoubleSide ? '-2s' : '';
+  material.customProgramCacheKey = () => (recolor ? 'nearshore-vegetation-recolor' : 'nearshore-vegetation') + sided;
 }

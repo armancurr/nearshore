@@ -313,7 +313,8 @@ export const palette: Palette = {
   },
   terrain: {
     sand: { dark: land.clay, mid: mix(land.clay, land.mist, 0.55), light: land.mist },
-    grass: { dark: land.shadow, mid: land.slate, light: land.clay },
+    // Ground under the grass field: close to the blades' roots, so the sward reads as one.
+    grass: { dark: mix(land.shadow, flora.plum, 0.2), mid: mix(land.slate, flora.plum, 0.22), light: mix(land.clay, flora.wine, 0.15) },
     forest: { dark: land.shadow, mid: land.clay, light: mix(land.clay, land.mist, 0.35) },
     rock: { dark: land.shadow, mid: mix(land.slate, land.clay, 0.4), light: mix(land.slate, land.mist, 0.7) },
     trail: { dark: land.slate, mid: mix(land.clay, land.mist, 0.4), light: land.mist },
@@ -330,11 +331,11 @@ export const palette: Palette = {
     rock: { dark: land.shadow, mid: mix(land.slate, land.mist, 0.25), light: mix(land.slate, land.mist, 0.7) },
   },
   grass: {
-    root: flora.plum,
-    mid: flora.wine,
-    tip: mix(flora.wine, flora.bone, 0.45),
-    dryRoot: mix(flora.char, flora.plum, 0.5),
-    dryTip: mix(flora.bone, flora.wine, 0.2),
+    root: mix(flora.plum, flora.wine, 0.4),
+    mid: mix(flora.wine, flora.bone, 0.2),
+    tip: mix(flora.wine, flora.bone, 0.55),
+    dryRoot: mix(flora.plum, land.clay, 0.5),
+    dryTip: mix(mix(flora.bone, flora.wine, 0.4), land.clay, 0.3),
   },
   items: {
     ramps: {

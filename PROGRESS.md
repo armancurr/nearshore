@@ -54,7 +54,8 @@ Re-plan 2026-12-02: build the world solo first (map, escapes, the Nearshore, wor
 ## Phase 5 — The Archipelago
 
 - [x] Island generator: template + noise per island; **4 islands for now** (Ashpeak, Harrow Ridge, Glasswater, Gullcliff) around a shared sea, each with its own size and character; escape slots: summit (every island), sea cliff, lagoon (basin + channel to the sea), canopy clearing; trails branch to every slot
-- [ ] Per-island vegetation sets (shared rendering treatment), with realistic trees and grass
+- [x] Realistic flora: EZ-Tree trees and bushes (3 LODs, generated offline), Poly Haven plant scans for the forest floor, GPU grass field (blades from a shared ground atlas, wind, two rings)
+- [ ] Per-island vegetation sets (every island uses `jungle` for now)
 - [x] LOD for the whole archipelago (3 terrain levels per chunk with skirts, far-canopy crowns past the tree draw distance, islands out of range skip vegetation streaming, longer daytime fog so the other islands are visible); map view (M)
 - [x] Swimming between islands (~200 m channels; boats come with the marinas)
 - [ ] Marina + old motorboat on every island

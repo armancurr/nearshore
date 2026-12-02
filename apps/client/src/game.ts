@@ -21,8 +21,9 @@ import type { Hud } from './hud/hud.ts';
 import { palette } from './theme/palette.ts';
 import { createSky } from './world/sky.ts';
 import { createTerrainMesh, loadTerrainTextures } from './world/terrain.ts';
-import { createGrassModels } from './world/grass.ts';
-import { buildVegetation, loadNatureModels, ROCKS_URL } from './world/vegetation.ts';
+import { createGrassField } from './world/grass-field.ts';
+import { createGroundAtlas } from './world/ground-atlas.ts';
+import { buildVegetation, loadNatureModels, PLANTS_URL, ROCKS_URL, TREES_URL } from './world/vegetation.ts';
 import { createWater } from './world/water.ts';
 import { loadItemModels, renderItemIcons } from './world/props.ts';
 import { createWorldItemsView } from './world/world-items.ts';
@@ -110,19 +111,23 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1500);
 
   const sky = createSky(scene, palette);
-  const water = createWater(archipelago, palette);
+  const groundAtlas = createGroundAtlas(archipelago, world.clearings);
+  const water = createWater(groundAtlas, palette);
   scene.add(water.mesh);
+  const grass = createGrassField(groundAtlas, palette);
+  scene.add(grass.group);
 
   hud.setLoading('Loading terrain and vegetation…');
-  const [terrainTextures, natureModels, rockModels, itemModels] = await Promise.all([
+  const [terrainTextures, plantModels, rockModels, treeModels, itemModels] = await Promise.all([
     loadTerrainTextures(renderer),
-    loadNatureModels(),
+    loadNatureModels(PLANTS_URL),
     loadNatureModels(ROCKS_URL),
+    loadNatureModels(TREES_URL),
     loadItemModels(content.items, palette),
   ]);
   for (const island of archipelago.islands) scene.add(createTerrainMesh(island.terrain, terrainTextures, palette));
 
-  const models = new Map([...natureModels, ...rockModels, ...createGrassModels(palette)]);
+  const models = new Map([...plantModels, ...rockModels, ...treeModels]);
   const summit = mainIsland.sites.summit;
   const vegetation = archipelago.islands.map((island) => {
     const set = content.vegetationSets.find((s) => s.id === island.vegetation);
@@ -373,6 +378,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     sky.update(skyState, camera, feet, now / 1000);
     water.update(camera, sky.lighting, now / 1000);
     for (const v of vegetation) v.update(camera.position, now / 1000);
+    grass.update(now / 1000);
     worldItems.update(camera.position);
     if (net) avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS));
 

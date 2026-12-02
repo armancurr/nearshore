@@ -19,7 +19,8 @@ pnpm typecheck      # tsc in every workspace (TypeScript 7)
 pnpm test           # vitest across packages/*
 pnpm build          # client bundle + server dry-run bundle
 pnpm deploy:dev     # deploy the Worker to the dev environment
-pnpm --filter @nearshore/tools-assets nature <pack/glTF>   # rebuild nature.glb (tools/assets/README.md)
+pnpm --filter @nearshore/tools-assets trees                # rebuild trees.glb (EZ-Tree trees and bushes, tools/assets/README.md)
+pnpm --filter @nearshore/tools-assets plants               # rebuild plants.glb from Poly Haven plant scans
 pnpm --filter @nearshore/tools-assets terrain              # rebuild terrain textures (downloads CC0 sources)
 pnpm --filter @nearshore/tools-assets rocks                # rebuild rocks.glb from Poly Haven rock scans
 pnpm --filter @nearshore/tools-assets props                # rebuild props.glb (item models) from Poly Haven scans

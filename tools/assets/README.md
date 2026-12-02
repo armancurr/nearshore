@@ -2,16 +2,21 @@
 
 `gltf-transform` scripts that turn downloaded packs into optimized GLBs (§6.4, §8). Source packs are not committed; record every pack in `assets/CREDITS.md` first.
 
-## Stylized Nature MegaKit
+## Trees and bushes (EZ-Tree)
 
-1. Download the free **Standard** version from https://quaternius.com/packs/stylizednaturemegakit.html (CC0) and unzip it.
-2. Build the GLB:
+```sh
+pnpm --filter @nearshore/tools-assets trees
+```
 
-   ```sh
-   pnpm --filter @nearshore/tools-assets nature "/path/to/Stylized Nature MegaKit/glTF"
-   ```
+Generates the trees and bushes in `build-trees.ts` (`TREES`) with [EZ-Tree](https://github.com/dgreenheck/ez-tree) (MIT) in Node and writes `apps/client/public/assets/trees/trees.glb`: one root node per tree (`Oak_1`, `Pine_2`, `Bush_1`, …) plus `<name>_lod1` and `<name>_lod2` variants with fewer, larger leaf cards and simplified bark, which the vegetation streamer swaps to at a distance. Leaf normals are bent outward from the crown so a canopy lights as a volume. Bark textures (Poly Haven and texturecan, CC0) and leaf cards ship with EZ-Tree.
 
-This writes `apps/client/public/assets/nature/nature.glb`: one root node per model (named after the file, e.g. `CommonTree_1`), shared textures stored once as 1024px WebP, geometry meshopt-compressed. Vegetation content definitions (`packages/content/src/defs/vegetation.ts`) refer to models by those node names.
+## Ground plants
+
+```sh
+pnpm --filter @nearshore/tools-assets plants
+```
+
+Downloads the Poly Haven plant scans listed in `build-plants.ts` (`PLANTS`) and writes `apps/client/public/assets/plants/plants.glb`. Scans that hold several variants side by side are split into one root node per variant, named after the scan's node (`fern_02_b`, `calathea_orbifolia_01_a`, …). Leaves are alpha-tested (MASK) and simplified hard, since the vegetation layers instance them by the thousand. Shares its pipeline with the item props (`pack.ts`).
 
 ## Terrain textures
 
