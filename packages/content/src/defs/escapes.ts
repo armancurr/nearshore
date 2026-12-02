@@ -3,7 +3,7 @@ import type { EscapeDef } from '../schema.ts';
 
 /**
  * Escapes (§4). Each match breaks `faultCount` faults from the pool at random;
- * players inspect the site to see which (§5.1). Pools grow toward ~20 (Phase 7).
+ * players inspect the site to see which (§5.1). Pools grow toward ~20 (Phase 6).
  */
 export const escapes: z.input<typeof EscapeDef>[] = [
   {

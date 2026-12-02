@@ -6,7 +6,7 @@ const range = (prefix: string, n: number) => Array.from({ length: n }, (_, i) =>
 /**
  * Phase 1 jungle island flora: plants and trees from the Quaternius Stylized
  * Nature MegaKit (free tier), photoscanned rocks from Poly Haven (rocks.glb)
- * and procedural grass. Phase 6 adds per-island sets (rocky, mangrove, …) that reuse the
+ * and procedural grass. Phase 5 adds per-island sets (rocky, mangrove, …) that reuse the
  * same categories and therefore the same rendering treatment (§3.1).
  */
 export const vegetationSets: z.input<typeof VegetationSetDef>[] = [
