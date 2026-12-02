@@ -25,7 +25,7 @@ pnpm --filter @nearshore/tools-assets rocks                # rebuild rocks.glb f
 pnpm --filter @nearshore/tools-assets props                # rebuild props.glb (item models) from Poly Haven scans
 ```
 
-Play-test URL options: `?seed=N` (island), `?t=M` (start minute). `F3` stats, `[`/`]` clock speed; dev console has `nearshore.teleport(x, z)` / `nearshore.setMinute(m)` / `nearshore.give('fuel_can')` / `nearshore.items()` / `nearshore.terrain.trails`.
+Play-test URL options: `?seed=N` (island), `?t=M` (start minute). `F3` stats, `[`/`]` clock speed; dev console has `nearshore.teleport(x, z)` / `nearshore.setMinute(m)` / `nearshore.give('fuel_can')` / `nearshore.items()` / `nearshore.toStation()` / `nearshore.escape()` / `nearshore.terrain.trails`.
 
 ## Layout
 

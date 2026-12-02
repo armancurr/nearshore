@@ -23,6 +23,7 @@ export const ACTIONS = [
   'slot6',
   'slotNext',
   'slotPrev',
+  'journal',
   'attack',
   'mount',
   'pause',
@@ -87,6 +88,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   // The mouse wheel also steps through slots (InputManager.consumeWheel).
   slotNext: [pad(PAD.dpadRight), pad(PAD.rb)],
   slotPrev: [pad(PAD.dpadLeft)],
+  journal: [key('Tab'), pad(PAD.select)],
   attack: [{ device: 'mouse', button: 0 }, pad(PAD.rt)],
   mount: [key('KeyF'), pad(PAD.y)],
   pause: [pad(PAD.start)],

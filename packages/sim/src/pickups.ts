@@ -29,11 +29,16 @@ export const INTERACT = {
 /** Where a dropped item lands: a little in front of the player, on the ground. */
 export const DROP_DISTANCE = 0.8;
 
+/** Anything that can be aimed at: an item, a console. `aimHeight` is how far above `y` to aim (default 0.08). */
+export interface AimPoint extends Vec3 {
+  readonly aimHeight?: number;
+}
+
 /**
- * The item the player is aiming at: the one closest to the view ray within
- * `range`, favoring items near the center of view. `dir` must be unit length.
+ * The target the player is aiming at: the one closest to the view ray within
+ * `range`, favoring targets near the center of view. `dir` must be unit length.
  */
-export function findInteractTarget<T extends WorldItem>(
+export function findInteractTarget<T extends AimPoint>(
   eye: Vec3,
   dir: Vec3,
   items: Iterable<T>,
@@ -44,7 +49,7 @@ export function findInteractTarget<T extends WorldItem>(
   for (const it of items) {
     // Aim at the item's middle, a little above the ground.
     const dx = it.x - eye.x;
-    const dy = it.y + 0.08 - eye.y;
+    const dy = it.y + (it.aimHeight ?? 0.08) - eye.y;
     const dz = it.z - eye.z;
     const dist = Math.hypot(dx, dy, dz);
     if (dist > opts.range) continue;

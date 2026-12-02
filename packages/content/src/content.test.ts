@@ -52,3 +52,20 @@ describe('content hash', () => {
     expect(hashContent({ ...content, items: [] })).not.toBe(contentHash);
   });
 });
+
+describe('escapes', () => {
+  const station = content.escapes.find((e) => e.id === 'summit_space_station')!;
+
+  it('has the Summit Space Station on the summit slot', () => {
+    expect(station.site).toBe('summit');
+    expect(station.faults.length).toBeGreaterThanOrEqual(station.faultCount[1]);
+  });
+
+  it('rejects faults that need unknown items, and oversized fault counts', () => {
+    const fault = station.faults[0]!;
+    const bad = (escape: unknown) => ContentBundle.parse({ items: content.items, vegetationSets: [], escapes: [escape] });
+    expect(() => bad({ ...station, faults: [{ ...fault, repair: { ...fault.repair, tool: 'sonic_screwdriver' } }], faultCount: [1, 1] })).toThrow(/unknown item/);
+    expect(() => bad({ ...station, faultCount: [3, 99] })).toThrow(/fault pool/);
+    expect(() => bad({ ...station, faults: [fault, fault], faultCount: [1, 2] })).toThrow(/duplicate/);
+  });
+});

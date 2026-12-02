@@ -16,6 +16,15 @@
         <span id="clock-phase" data-phase="day">Day</span>
         <span id="clock-scale" hidden></span>
       </div>
+      <div id="objective" class="hud-objective" hidden></div>
+      <section id="faults" class="hud-faults" hidden aria-live="polite">
+        <header>
+          <h2 id="faults-title"></h2>
+          <p id="faults-summary"></p>
+        </header>
+        <ol id="faults-list"></ol>
+        <footer>Tab / Select to hide</footer>
+      </section>
       <div id="crosshair" class="crosshair" hidden></div>
       <div id="prompt" class="hud-prompt" hidden>
         <kbd id="prompt-key">E</kbd><span id="prompt-text"></span>
@@ -44,6 +53,7 @@
           <div><dt>Pick up</dt><dd>E · X</dd></div>
           <div><dt>Drop</dt><dd>G · D-pad down</dd></div>
           <div><dt>Slots</dt><dd>1–6 · wheel · D-pad ◀ ▶ / RB</dd></div>
+          <div><dt>Faults</dt><dd>Tab · Select</dd></div>
           <div><dt>Pause</dt><dd>Esc · Start</dd></div>
           <div><dt>Debug</dt><dd>F3 / ` stats · [ ] time speed</dd></div>
         </dl>

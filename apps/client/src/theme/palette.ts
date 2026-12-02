@@ -159,6 +159,24 @@ export interface Palette {
     iconLight: string;
     iconAmbient: string;
   };
+  /** Escape sites (grey-box blockouts until the final art pass). */
+  station: {
+    concrete: string;
+    steel: string;
+    hull: string;
+    hullAccent: string;
+    engine: string;
+    hutWall: string;
+    hutRoof: string;
+    console: string;
+    /** Emissive console screens: broken faults, all fixed. */
+    screen: string;
+    screenFixed: string;
+    /** The control hut's ceiling lamp. */
+    lamp: string;
+    /** Gradient maps for site dressing scans (barrels, crates, generator), by model name. */
+    decor: Record<string, Ramp>;
+  };
   /** Ending-world accents: ash, embers, cracked-ground glow. */
   ash: string;
   ember: string;
@@ -172,6 +190,9 @@ export interface Palette {
     slot: string;
     slotBorder: string;
     slotSelected: string;
+    /** Inspect panel: a broken fault's marker, a part you're carrying. */
+    fault: string;
+    have: string;
     ok: string;
     warn: string;
     error: string;
@@ -309,6 +330,25 @@ export const palette: Palette = {
     iconLight: flora.bone,
     iconAmbient: mix(sky.dusk, land.mist, 0.5),
   },
+  station: {
+    concrete: mix(land.slate, land.mist, 0.55),
+    steel: mix(land.shadow, land.slate, 0.5),
+    hull: flora.bone,
+    hullAccent: flora.wine,
+    engine: flora.char,
+    hutWall: mix(land.clay, land.mist, 0.45),
+    hutRoof: land.shadow,
+    console: mix(land.slate, land.mist, 0.4),
+    screen: flora.wine,
+    screenFixed: sky.glow,
+    lamp: mix(flora.bone, sky.glow, 0.2),
+    decor: {
+      Barrel_01: { dark: flora.char, mid: mix(flora.plum, land.slate, 0.5), light: land.mist },
+      portable_generator: { dark: flora.char, mid: mix(sky.dusk, land.slate, 0.4), light: land.mist },
+      wooden_crate_02: { dark: land.shadow, mid: land.clay, light: mix(land.clay, land.mist, 0.6) },
+      old_military_crate: { dark: land.shadow, mid: mix(land.slate, land.clay, 0.5), light: land.mist },
+    },
+  },
   ash: '#8d8680',
   ember: '#ff6a2b',
   ui: {
@@ -320,6 +360,8 @@ export const palette: Palette = {
     slot: 'rgba(20, 18, 16, 0.45)',
     slotBorder: 'rgba(244, 239, 232, 0.18)',
     slotSelected: 'rgba(244, 239, 232, 0.9)',
+    fault: '#ff7a6b',
+    have: '#8fd18a',
     ok: '#8fd18a',
     warn: '#f2c46b',
     error: '#ff7a6b',

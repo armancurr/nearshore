@@ -5,7 +5,6 @@ import {
   createInventory,
   dropPosition,
   entryAt,
-  findInteractTarget,
   hasRoomFor,
   removeAt,
   scatterLooseItems,
@@ -15,6 +14,7 @@ import {
   type WorldItem,
 } from '@nearshore/sim';
 import type { Hud } from '../hud/hud.ts';
+import type { Interactable } from './interact.ts';
 import type { InputManager } from '../input/input.ts';
 import type { Viewmodel } from './viewmodel.ts';
 import type { WorldItemsView } from '../world/world-items.ts';
@@ -32,16 +32,13 @@ export interface ScavengeDeps {
 }
 
 export interface ScavengeFrame {
-  eye: Vec3;
-  /** Unit view direction. */
-  dir: Vec3;
   feet: Vec3;
   yaw: number;
 }
 
 /**
- * Scavenging (§5.4, Phase 2): items in the world, aiming at them, picking up
- * (E), dropping (G) and choosing a slot. Rules come from `@nearshore/sim`;
+ * Scavenging (§5.4, Phase 2): items in the world (offered as interactables:
+ * E picks up), dropping (G) and choosing a slot. Rules come from `@nearshore/sim`;
  * this wires them to input, rendering and the HUD. Single player for now;
  * Phase 4 moves the decisions to the server.
  */
@@ -57,10 +54,25 @@ export function createScavenging({ terrain, items, view, viewmodel, hud, icons }
   let selected = 0;
   let nextUid = 1;
 
+  const targets = new Map<number, Interactable>();
+
   const place = (item: WorldItem) => {
     world.set(item.uid, item);
     view.add(item);
     nextUid = Math.max(nextUid, item.uid + 1);
+    targets.set(item.uid, {
+      x: item.x,
+      y: item.y,
+      z: item.z,
+      prompt: () => {
+        const d = def(item.item);
+        return hasRoomFor(inventory, d.slots)
+          ? { text: `Pick up ${d.name}` }
+          : { text: `${d.name} · no room (${d.slots} slots)`, blocked: true };
+      },
+      interact: () => pickUp(item),
+      highlight: (on) => view.setHighlighted(on ? item.uid : null),
+    });
   };
 
   for (const item of scatterLooseItems(terrain, {
@@ -113,7 +125,9 @@ export function createScavenging({ terrain, items, view, viewmodel, hud, icons }
     if (!entryAt(inventory, selected)) selected = next.entries.find((e) => e.uid === target.uid)!.slot;
     inventory = next;
     world.delete(target.uid);
+    targets.delete(target.uid);
     view.remove(target.uid);
+    refreshHud();
   };
 
   const drop = (frame: ScavengeFrame) => {
@@ -132,6 +146,8 @@ export function createScavenging({ terrain, items, view, viewmodel, hud, icons }
       return inventory;
     },
     worldItems: (): IterableIterator<WorldItem> => world.values(),
+    /** Items on the ground, as interaction targets. */
+    interactables: (): IterableIterator<Interactable> => targets.values(),
 
     update(input: InputManager, frame: ScavengeFrame) {
       for (let i = 0; i < inventory.capacity; i++) {
@@ -141,17 +157,6 @@ export function createScavenging({ terrain, items, view, viewmodel, hud, icons }
       if (input.pressed('slotPrev')) step(-1);
       const wheel = input.consumeWheel();
       if (wheel !== 0) step(wheel);
-
-      const target = input.active ? findInteractTarget(frame.eye, frame.dir, world.values()) : null;
-      view.setHighlighted(target?.uid ?? null);
-      if (target) {
-        const d = def(target.item);
-        const room = hasRoomFor(inventory, d.slots);
-        hud.setPrompt(room ? `Pick up ${d.name}` : `${d.name} · no room (${d.slots} slots)`, 'E', !room);
-        if (input.pressed('interact')) pickUp(target);
-      } else {
-        hud.setPrompt(null);
-      }
 
       if (input.pressed('drop')) drop(frame);
       refreshHud();

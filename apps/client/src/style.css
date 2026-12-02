@@ -303,3 +303,130 @@ body {
   font-size: 10px;
   color: var(--ui-textMuted);
 }
+
+/* Current objective, top left. */
+.hud-objective {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  max-width: calc(50% - 110px);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--ui-panel);
+  font-size: 13px;
+}
+
+/* Inspect panel: the escape's faults and what each repair needs. */
+.hud-faults {
+  position: absolute;
+  top: 64px;
+  right: 16px;
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100vh - 200px);
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--ui-panel);
+  display: grid;
+  gap: 10px;
+}
+
+.hud-faults h2 {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hud-faults header p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ui-textMuted);
+}
+
+.hud-faults footer {
+  font-size: 11px;
+  color: var(--ui-textMuted);
+}
+
+#faults-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+#faults-list > li {
+  padding-left: 10px;
+  border-left: 3px solid var(--ui-fault);
+  display: grid;
+  gap: 4px;
+}
+
+#faults-list > li[data-fixed] {
+  border-left-color: var(--ui-ok);
+  opacity: 0.65;
+}
+
+.fault-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.fault-at {
+  font-size: 11px;
+  color: var(--ui-textMuted);
+  text-align: right;
+}
+
+.fault-symptom {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ui-textMuted);
+}
+
+.fault-needs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.fault-needs li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 3px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-slotBorder);
+  background: var(--ui-slot);
+}
+
+.fault-needs li[data-have] {
+  border-color: var(--ui-have);
+  color: var(--ui-have);
+}
+
+.fault-needs li[data-tool]::after {
+  content: 'tool';
+  font-size: 10px;
+  color: var(--ui-textMuted);
+}
+
+.fault-needs img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.fault-needs .fault-time {
+  padding-left: 8px;
+  color: var(--ui-textMuted);
+}

@@ -16,6 +16,9 @@ import { loadItemModels, renderItemIcons } from './world/props.ts';
 import { createWorldItemsView } from './world/world-items.ts';
 import { createViewmodel } from './player/viewmodel.ts';
 import { createScavenging } from './player/scavenge.ts';
+import { createInteraction } from './player/interact.ts';
+import { buildSummitStation } from './world/station.ts';
+import { createEscape } from './escape/escape.ts';
 
 /** Fixed physics step (the render loop interpolates between steps). */
 const STEP = 1 / 60;
@@ -76,13 +79,22 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const set = content.vegetationSets.find((s) => s.id === 'jungle');
   if (!set) throw new Error('vegetation set "jungle" missing from content');
   const models = new Map([...natureModels, ...rockModels, ...createGrassModels(palette)]);
+  const summit = terrain.sites.summit;
   const vegetation = buildVegetation(terrain, set, models, palette, {
-    clearings: [{ x: spawn.x, z: spawn.z, radius: 3 }],
+    clearings: [
+      { x: spawn.x, z: spawn.z, radius: 3 },
+      { x: summit.x, z: summit.z, radius: summit.radius + 3 },
+    ],
   });
   scene.add(vegetation.group);
 
+  const icons = renderItemIcons(itemModels, content.items, palette);
   const worldItems = createWorldItemsView(terrain, itemModels);
   scene.add(worldItems.group);
+  const station = buildSummitStation(terrain, palette, itemModels);
+  scene.add(station.group);
+  const escapeDef = content.escapes.find((e) => e.id === 'summit_space_station');
+  if (!escapeDef) throw new Error('escape "summit_space_station" missing from content');
   const viewmodel = createViewmodel(itemModels);
   const scavenging = createScavenging({
     terrain,
@@ -90,11 +102,21 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     view: worldItems,
     viewmodel,
     hud,
-    icons: renderItemIcons(itemModels, content.items, palette),
+    icons,
   });
+  const escape = createEscape({
+    def: escapeDef,
+    items: content.items,
+    site: station,
+    hud,
+    icons,
+    matchSeed: options.seed,
+    padRadius: summit.radius,
+  });
+  const interaction = createInteraction(hud);
 
   hud.setLoading('Starting physics…');
-  const physics = await createPhysics(terrain, vegetation.solids);
+  const physics = await createPhysics(terrain, [...vegetation.solids, ...station.solids], station.boxes);
   // Spawn on a beach trailhead, facing up the trail.
   const player = new PlayerController(physics, spawn, spawn.yaw);
 
@@ -134,6 +156,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         /** Put an item in the inventory, e.g. nearshore.give('fuel_can'). */
         give: (item: string) => scavenging.give(item),
         items: () => [...scavenging.worldItems()],
+        escape: () => escape.state,
+        /** Teleport to the summit station's pad. */
+        toStation: () => {
+          player.teleport({ x: summit.x, y: summit.y, z: summit.z });
+        },
       },
     });
   }
@@ -185,7 +212,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
     camera.updateMatrixWorld();
     camera.getWorldDirection(viewDir);
-    scavenging.update(input, { eye: camera.position, dir: viewDir, feet, yaw: player.yaw });
+    interaction.update(input, camera.position, viewDir, [...scavenging.interactables(), ...escape.interactables]);
+    scavenging.update(input, { feet, yaw: player.yaw });
+    escape.update(input, feet, scavenging.inventory);
     viewmodel.update(dt, camera, sky.lighting, player.speed, player.grounded || player.mode === 'swim');
 
     renderer.render(scene, camera);

@@ -36,5 +36,11 @@ Phases from [docs/game-plan.md §10](docs/game-plan.md#10-build-plan-fast-phased
 ## Phase 2 — Scavenge
 
 - [x] Interact (E), pickups, slot-based inventory, HUD: 6-slot hotbar (big items take 2), pick up with E, drop with G, 1–6 / wheel / D-pad to select; rules in `sim/inventory.ts` + `sim/pickups.ts` (aim targeting, drop position, deterministic loose items along trails); items are content definitions with Poly Haven prop scans (`props.glb`, `tools/assets/build-props.ts`) or procedural props, gradient-mapped per item; held item drawn in its own pass (`client/player/viewmodel.ts`); hotbar icons rendered from the models
-- [ ] Crates and wrecks with random loot tables (content definitions)
-- [ ] Readable guide notes
+- [ ] Crates and wrecks with random loot tables (content definitions) — deferred: moved on to Phase 3 first (2026-12-02); loose trail items stand in for now
+- [ ] Readable guide notes — deferred with the crates; inspect shows what each repair needs meanwhile
+
+## Phase 3 — First Escape: Summit Space Station
+
+- [x] The escape site, inspect UI, 3–5 random faults from a small pool: escapes are content definitions (`content/defs/escapes.ts`: site slot, fault pool with symptom, location and repair needs); `sim/escapes.ts` rolls this match's faults from the seed; a level pad is cut into the summit (`terrain.sites.summit`); grey-box station (`client/world/station.ts`: launch platform, rocket, lattice service tower, control hut with a lit console, Poly Haven barrels/crates/generator) with colliders; E at the console inspects; the fault panel (Tab) lists each fault's symptom, location, parts/tool (green when carried) and time; objective line top left; items and the console share one interaction system (`client/player/interact.ts`)
+- [ ] Repair actions (part + tool + time), quick vs proper fix
+- [ ] Launch sequence, win screen, lose at 30:00

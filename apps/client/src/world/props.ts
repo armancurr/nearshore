@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { ItemDef } from '@nearshore/content';
-import type { Palette } from '../theme/palette.ts';
+import type { Palette, Ramp } from '../theme/palette.ts';
 import { applyRecolor } from './recolor.ts';
 
 /**
@@ -22,6 +22,8 @@ export interface ItemModels {
   setHighlighted(object: THREE.Object3D, on: boolean): void;
   /** Bounding box of the item's model, in its own space. */
   bounds(item: string): THREE.Box3;
+  /** A scanned prop that isn't an item (site dressing), gradient-mapped onto `ramp`. */
+  createDecor(model: string, ramp: Ramp): THREE.Object3D;
 }
 
 export async function loadItemModels(items: readonly ItemDef[], palette: Palette): Promise<ItemModels> {
@@ -74,7 +76,30 @@ export async function loadItemModels(items: readonly ItemDef[], palette: Palette
     boxes.set(def.id, new THREE.Box3().setFromObject(template));
   }
 
+  const decorMaterials = new Map<string, THREE.MeshStandardMaterial>();
+
   return {
+    createDecor(model, ramp) {
+      const source = scanned.get(model);
+      if (!source) throw new Error(`decor model "${model}" is not in props.glb`);
+      const object = new THREE.Group();
+      object.add(source.clone(true));
+      object.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        const material = obj.material as THREE.MeshStandardMaterial;
+        const key = `${material.uuid}|${ramp.dark}|${ramp.mid}|${ramp.light}`;
+        let recolored = decorMaterials.get(key);
+        if (!recolored) {
+          recolored = material.clone();
+          applyRecolor(recolored, ramp);
+          decorMaterials.set(key, recolored);
+        }
+        obj.material = recolored;
+      });
+      return object;
+    },
     create(item) {
       const template = templates.get(item);
       if (!template) throw new Error(`no model for item "${item}"`);

@@ -1,6 +1,6 @@
 /**
  * Downloads item props from Poly Haven (CC0) and packs them into one
- * game-ready GLB for pickups and the held-item view.
+ * game-ready GLB for pickups, the held-item view and site dressing.
  *
  *   pnpm --filter @nearshore/tools-assets props
  *
@@ -47,6 +47,11 @@ export const PROPS: PropSource[] = [
   { id: 'vintage_flashlight', triangles: 2400 },
   { id: 'adjustable_wrench', triangles: 1600, rotate: [90, 0, 0] },
   { id: 'circuit_board', triangles: 1600 },
+  // Set dressing for escape sites.
+  { id: 'Barrel_01', triangles: 1600 },
+  { id: 'portable_generator', triangles: 3000 },
+  { id: 'wooden_crate_02', triangles: 1500 },
+  { id: 'old_military_crate', triangles: 1800 },
 ];
 
 const OUT = resolve(import.meta.dirname, '../../apps/client/public/assets/props/props.glb');

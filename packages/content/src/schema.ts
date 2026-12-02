@@ -93,6 +93,52 @@ export const VegetationSetDef = z.object({
 });
 export type VegetationSetDef = z.infer<typeof VegetationSetDef>;
 
+/**
+ * Escapes (§4, §5.1). An escape lives in a site slot, has a pool of possible
+ * faults, and each match breaks a few of them at random. New escape = new
+ * definition here, not engine code.
+ */
+export const SiteSlot = z.enum(['summit']);
+export type SiteSlot = z.infer<typeof SiteSlot>;
+
+export const PartNeed = z.object({
+  item: ContentId,
+  count: z.number().int().min(1).default(1),
+});
+
+export const FaultDef = z.object({
+  id: ContentId,
+  /** Short label, e.g. "Backup power". */
+  name: z.string().min(1),
+  /** What inspecting shows: the symptom, in the station's voice. */
+  symptom: z.string().min(1),
+  /** Where on the site the fault is, e.g. "Rocket, engine bay". */
+  at: z.string().min(1),
+  /** The proper fix: parts used up, the tool it takes, and how long it takes. */
+  repair: z.object({
+    parts: z.array(PartNeed).default([]),
+    tool: ContentId.optional(),
+    seconds: z.number().positive().max(120),
+  }),
+});
+export type FaultDef = z.infer<typeof FaultDef>;
+
+export const EscapeDef = z
+  .object({
+    id: ContentId,
+    name: z.string().min(1),
+    description: z.string().default(''),
+    site: SiteSlot,
+    /** How many faults are broken each match, [min, max]. */
+    faultCount: Range.refine(([min]) => Number.isInteger(min) && min >= 1, 'faultCount must be whole and ≥ 1'),
+    faults: z.array(FaultDef).min(1),
+  })
+  .refine((e) => e.faultCount[1] <= e.faults.length, {
+    message: 'faultCount max is larger than the fault pool',
+    path: ['faultCount'],
+  });
+export type EscapeDef = z.infer<typeof EscapeDef>;
+
 function checkUniqueIds(
   ctx: z.RefinementCtx,
   list: readonly { id: string }[],
@@ -112,9 +158,23 @@ export const ContentBundle = z
   .object({
     items: z.array(ItemDef),
     vegetationSets: z.array(VegetationSetDef),
+    escapes: z.array(EscapeDef).default([]),
   })
   .superRefine((bundle, ctx) => {
     checkUniqueIds(ctx, bundle.items, ['items'], 'item');
+    checkUniqueIds(ctx, bundle.escapes, ['escapes'], 'escape');
+    const itemIds = new Set(bundle.items.map((i) => i.id));
+    for (const [e, escape] of bundle.escapes.entries()) {
+      checkUniqueIds(ctx, escape.faults, ['escapes', e, 'faults'], 'fault');
+      for (const [f, fault] of escape.faults.entries()) {
+        const refs = [...fault.repair.parts.map((p) => p.item), ...(fault.repair.tool ? [fault.repair.tool] : [])];
+        for (const ref of refs) {
+          if (!itemIds.has(ref)) {
+            ctx.addIssue({ code: 'custom', message: `unknown item "${ref}"`, path: ['escapes', e, 'faults', f, 'repair'] });
+          }
+        }
+      }
+    }
     checkUniqueIds(ctx, bundle.vegetationSets, ['vegetationSets'], 'vegetation set');
     for (const [i, set] of bundle.vegetationSets.entries()) {
       checkUniqueIds(ctx, set.layers, ['vegetationSets', i, 'layers'], 'vegetation layer');

@@ -24,3 +24,6 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Held-item polish: per-item hand poses tuned in-game, sway from look motion, a hand/arm model, drop and throw animations.
 - Hotbar icons: tighter framing for long thin tools (crowbar, wrench), so they read at 64 px.
 - CC0 models for the battery and wire spool (procedural placeholders today).
+- Escape site layouts as content (component positions, colliders, interaction points) instead of a client builder per escape (`world/station.ts`), so new escapes stay definition-only.
+- Station art pass: realistic rocket, tower and hut (search CC0/CC-BY first), concrete texture on the pad, warning stripes, signage; rocket visible from the beaches as a landmark.
+- Per-fault inspection points (look at the engine bay, the cable tray) instead of one console; symptoms you can see in the world (sparking leads, a gauge on empty).

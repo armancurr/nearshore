@@ -9,3 +9,4 @@ export * from './erosion.ts';
 export * from './trails.ts';
 export * from './inventory.ts';
 export * from './pickups.ts';
+export * from './escapes.ts';

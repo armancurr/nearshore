@@ -21,6 +21,22 @@ export interface HotbarItem {
   icon: string | undefined;
 }
 
+/** One fault in the inspect panel. */
+export interface FaultView {
+  name: string;
+  symptom: string;
+  at: string;
+  fixed: boolean;
+  seconds: number;
+  needs: { label: string; icon: string | undefined; have: boolean; tool: boolean }[];
+}
+
+export interface FaultsView {
+  title: string;
+  summary: string;
+  faults: FaultView[];
+}
+
 const TOAST_MS = 2200;
 
 /** HTML/CSS overlay on top of the canvas (§6.1). */
@@ -40,6 +56,13 @@ export function createHud() {
   const heldName = $('held-name');
   const heldDescription = $('held-description');
   const hotbar = $('hotbar');
+  const objective = $('objective');
+  const faults = $('faults');
+  const faultsTitle = $('faults-title');
+  const faultsSummary = $('faults-summary');
+  const faultsList = $('faults-list');
+  let lastObjective = '';
+  let lastFaults = '';
   let lastClock = '';
   let lastHotbar = '';
   let lastPrompt = '';
@@ -135,6 +158,63 @@ export function createHud() {
       toastTimer = window.setTimeout(() => {
         toastEl.hidden = true;
       }, TOAST_MS);
+    },
+    setObjective(text: string) {
+      if (text === lastObjective) return;
+      lastObjective = text;
+      objective.textContent = text;
+      objective.hidden = text === '';
+    },
+    /** The inspect panel: what's broken at an escape and what each repair needs (null hides it). */
+    setFaults(view: FaultsView | null) {
+      const key = view ? JSON.stringify(view) : '';
+      if (key === lastFaults) return;
+      lastFaults = key;
+      faults.hidden = !view;
+      if (!view) return;
+      faultsTitle.textContent = view.title;
+      faultsSummary.textContent = view.summary;
+      faultsList.replaceChildren(
+        ...view.faults.map((f) => {
+          const li = document.createElement('li');
+          if (f.fixed) li.dataset.fixed = '';
+          const head = document.createElement('div');
+          head.className = 'fault-head';
+          const name = document.createElement('strong');
+          name.textContent = f.name;
+          const at = document.createElement('span');
+          at.className = 'fault-at';
+          at.textContent = f.at;
+          head.append(name, at);
+          const symptom = document.createElement('p');
+          symptom.className = 'fault-symptom';
+          symptom.textContent = f.fixed ? 'Fixed.' : f.symptom;
+          li.append(head, symptom);
+          if (!f.fixed) {
+            const needs = document.createElement('ul');
+            needs.className = 'fault-needs';
+            for (const n of f.needs) {
+              const need = document.createElement('li');
+              if (n.have) need.dataset.have = '';
+              if (n.tool) need.dataset.tool = '';
+              if (n.icon) {
+                const img = document.createElement('img');
+                img.src = n.icon;
+                img.alt = '';
+                need.append(img);
+              }
+              need.append(n.label);
+              needs.append(need);
+            }
+            const time = document.createElement('li');
+            time.className = 'fault-time';
+            time.textContent = `~${f.seconds} s`;
+            needs.append(time);
+            li.append(needs);
+          }
+          return li;
+        }),
+      );
     },
     toggleDebug() {
       debug.hidden = !debug.hidden;
