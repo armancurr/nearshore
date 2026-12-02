@@ -19,6 +19,7 @@ pnpm typecheck      # tsc in every workspace (TypeScript 7)
 pnpm test           # vitest across packages/*
 pnpm build          # client bundle + server dry-run bundle
 pnpm deploy:dev     # deploy the Worker to the dev environment
+bun run deploy      # prod: typecheck + tests, build the client, deploy the prod Worker (serves the game and /health); also `pnpm run deploy`
 pnpm --filter @nearshore/tools-assets trees                # rebuild trees.glb (EZ-Tree trees and bushes, tools/assets/README.md)
 pnpm --filter @nearshore/tools-assets plants               # rebuild plants.glb from Poly Haven plant scans
 pnpm --filter @nearshore/tools-assets terrain              # rebuild terrain textures (downloads CC0 sources)
@@ -58,7 +59,7 @@ Internal packages export TypeScript source directly (`"exports": "./src/index.ts
 
 | | Dev | Staging | Prod |
 |---|---|---|---|
-| Worker | `nearshore-server-dev` → https://nearshore-server-dev.armanenv.workers.dev | `--env staging` (not deployed yet) | `--env prod` (not deployed yet) |
+| Worker | `nearshore-server-dev` → https://nearshore-server-dev.armanenv.workers.dev (API only; the client runs on Vite) | `--env staging` (not deployed yet) | `nearshore-server-prod` → https://nearshore-server-prod.armanenv.workers.dev (the game + API, `bun run deploy`) |
 | Supabase | `nearshore-dev` (ref `pjgrrfggzkhknrwvtnat`, linked) | TBD | TBD |
 
 The Supabase DB password is in `supabase/.env.local` (gitignored). Client keys are in `apps/client/.env.local` (see `.env.example`).
