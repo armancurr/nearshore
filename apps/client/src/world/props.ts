@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { ItemDef } from '@nearshore/content';
 import type { Palette, Ramp } from '../theme/palette.ts';
+import { tameGltfMaterials } from './gltf-materials.ts';
 import { applyRecolor } from './recolor.ts';
 
 /**
@@ -29,6 +30,7 @@ export interface ItemModels {
 export async function loadItemModels(items: readonly ItemDef[], palette: Palette): Promise<ItemModels> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(PROPS_URL);
+  tameGltfMaterials(gltf.scene);
   const scanned = new Map(gltf.scene.children.map((node) => [node.name, node]));
   const procedural = createProceduralProps(palette);
 

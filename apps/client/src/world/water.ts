@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createRng, SEA_LEVEL, type Terrain } from '@nearshore/sim';
+import { createRng, SEA_LEVEL } from '@nearshore/sim';
+import { GROUND_ATLAS_GLSL, groundAtlasUniforms, type GroundAtlas } from './ground-atlas.ts';
 import type { Palette } from '../theme/palette.ts';
 
 /**
@@ -12,7 +13,7 @@ import type { Palette } from '../theme/palette.ts';
  * - Color: Schlick Fresnel between the water body and the sky (reflected
  *   direction through the same gradient as the sky dome), a GGX sun/moon
  *   glint, and light scattered through wave crests.
- * - Depth: the island heightmap is uploaded as a water-depth texture, so the
+ * - Depth: the shared ground atlas (every island's heightmap), so the
  *   shader knows how much water each pixel looks through, without a depth
  *   pre-pass. Shallow water is clear and turquoise over the seabed, deep water
  *   opaque; foam laps along the shore in bands that run up the beach.
@@ -40,6 +41,23 @@ const INNER_STEP = 0.5;
 const STEP_GROWTH = 1.045;
 const SEGMENTS = 160;
 
+/**
+ * Height of the swell at (x, z), matching the water's vertex shader (vertical
+ * part of the Gerstner sum), for things that float: boats.
+ */
+export function swellHeight(x: number, z: number, seconds: number, depth: number, cameraDistance: number, swell = 1): number {
+  const amp =
+    THREE.MathUtils.smoothstep(depth, 0.2, 6) * (1 - THREE.MathUtils.smoothstep(cameraDistance, 140, 320));
+  let y = 0;
+  for (const w of WAVES) {
+    const k = (Math.PI * 2) / w.length;
+    const c = Math.sqrt(9.8 / k);
+    const f = k * (w.dir[0] * x + w.dir[1] * z - c * seconds);
+    y += ((w.steepness * swell * amp) / k) * Math.sin(f);
+  }
+  return y;
+}
+
 export interface WaterLighting {
   skyTop: THREE.Color;
   skyHorizon: THREE.Color;
@@ -51,16 +69,14 @@ export interface WaterLighting {
   ambient: THREE.Color;
 }
 
-export function createWater(terrain: Terrain, palette: Palette) {
+export function createWater(ground: GroundAtlas, palette: Palette) {
   const w = palette.water;
-  const depth = createDepthTexture(terrain);
+  const atlas = groundAtlasUniforms(ground);
   const ripples = createRippleTexture(RIPPLE_SIZE, 7);
-  const size = terrain.cellSize * (Math.sqrt(terrain.heights.length) - 1);
 
   const uniforms = {
     uTime: { value: 0 },
-    uDepth: { value: depth },
-    uDepthRect: { value: new THREE.Vector3(terrain.origin, terrain.origin, 1 / size) },
+    ...atlas.uniforms,
     uRipples: { value: ripples },
     uWaves: { value: WAVES.map((v) => new THREE.Vector4(v.dir[0], v.dir[1], v.steepness, v.length)) },
     uSkyTop: { value: new THREE.Color() },
@@ -87,7 +103,11 @@ export function createWater(terrain: Terrain, palette: Palette) {
     depthWrite: false,
     side: THREE.DoubleSide,
     fog: true,
-    defines: { WAVE_COUNT: WAVES.length, SEA_LEVEL: SEA_LEVEL.toFixed(3) },
+    defines: {
+      WAVE_COUNT: WAVES.length,
+      SEA_LEVEL: SEA_LEVEL.toFixed(3),
+      ...atlas.defines,
+    },
   });
   // merge() clones uniform values; keep ours by reference so updates land.
   Object.assign(material.uniforms, uniforms);
@@ -101,11 +121,12 @@ export function createWater(terrain: Terrain, palette: Palette) {
 
   return {
     mesh,
-    /** Follows the camera and takes the current sky lighting. */
-    update(camera: THREE.Camera, lighting: WaterLighting, seconds: number) {
+    /** Follows the camera and takes the current sky lighting; `swell` scales the waves (weather). */
+    update(camera: THREE.Camera, lighting: WaterLighting, seconds: number, swell = 1) {
       mesh.position.x = camera.position.x;
       mesh.position.z = camera.position.z;
       uniforms.uTime.value = seconds;
+      uniforms.uWaves.value.forEach((v, i) => (v.z = WAVES[i]!.steepness * swell));
       uniforms.uSkyTop.value.copy(lighting.skyTop);
       uniforms.uSkyHorizon.value.copy(lighting.skyHorizon);
       uniforms.uLightDir.value.copy(lighting.lightDir);
@@ -144,21 +165,6 @@ function createPolarGrid(): THREE.BufferGeometry {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(index);
   return geometry;
-}
-
-/** Water depth (sea level minus ground) per heightmap vertex, as a half-float texture. */
-function createDepthTexture(terrain: Terrain): THREE.DataTexture {
-  const res = Math.round(Math.sqrt(terrain.heights.length));
-  const data = new Uint16Array(res * res);
-  for (let i = 0; i < data.length; i++) {
-    data[i] = THREE.DataUtils.toHalfFloat(SEA_LEVEL - terrain.heights[i]!);
-  }
-  const texture = new THREE.DataTexture(data, res, res, THREE.RedFormat, THREE.HalfFloatType);
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearFilter;
-  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.needsUpdate = true;
-  return texture;
 }
 
 /**
@@ -249,15 +255,12 @@ function createRippleTexture(size: number, seed: number): THREE.DataTexture {
 
 const COMMON = /* glsl */ `
   uniform float uTime;
-  uniform sampler2D uDepth;
-  uniform vec3 uDepthRect;
+  ${GROUND_ATLAS_GLSL}
   uniform vec4 uWaves[WAVE_COUNT];
 
-  /** Water depth below sea level at a world xz (deep outside the heightmap). */
+  /** Water depth below sea level at a world xz. */
   float waterDepth(vec2 xz) {
-    vec2 uv = (xz - uDepthRect.xy) * uDepthRect.z;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 60.0;
-    return texture2D(uDepth, uv).r;
+    return SEA_LEVEL - groundSample(xz).r;
   }
 
   /** Swell height factor: calm in the shallows, faded out far from the camera. */

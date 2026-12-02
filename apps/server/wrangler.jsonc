@@ -30,6 +30,10 @@
     },
     "prod": {
       "vars": { "ENVIRONMENT": "prod" },
+      // The game itself: the client build, served from this Worker (same origin
+      // as /health). Requests that match no file fall through to the Worker.
+      // `bun run deploy` (root) builds it first.
+      "assets": { "directory": "../client/dist" },
       "durable_objects": {
         "bindings": [{ "name": "MATCH", "class_name": "MatchDO" }]
       }

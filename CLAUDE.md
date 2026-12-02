@@ -19,13 +19,18 @@ pnpm typecheck      # tsc in every workspace (TypeScript 7)
 pnpm test           # vitest across packages/*
 pnpm build          # client bundle + server dry-run bundle
 pnpm deploy:dev     # deploy the Worker to the dev environment
-pnpm --filter @nearshore/tools-assets nature <pack/glTF>   # rebuild nature.glb (tools/assets/README.md)
+bun run deploy      # prod: typecheck + tests, build the client, deploy the prod Worker (serves the game and /health); also `pnpm run deploy`
+pnpm --filter @nearshore/tools-assets trees                # rebuild trees.glb (EZ-Tree trees and bushes, tools/assets/README.md)
+pnpm --filter @nearshore/tools-assets plants               # rebuild plants.glb from Poly Haven plant scans
 pnpm --filter @nearshore/tools-assets terrain              # rebuild terrain textures (downloads CC0 sources)
 pnpm --filter @nearshore/tools-assets rocks                # rebuild rocks.glb from Poly Haven rock scans
 pnpm --filter @nearshore/tools-assets props                # rebuild props.glb (item models) from Poly Haven scans
+pnpm --filter @nearshore/tools-assets marina               # rebuild marina.glb (pier sections, the old motorboat, the jet ski, the dirt bike)
 ```
 
-Play-test URL options: `?seed=N` (island), `?t=M` (start minute). `F3` stats, `[`/`]` clock speed; dev console has `nearshore.teleport(x, z)` / `nearshore.setMinute(m)` / `nearshore.give('fuel_can')` / `nearshore.items()` / `nearshore.toStation()` / `nearshore.escape()` / `nearshore.fixAll()` / `nearshore.spots()` / `nearshore.lookAt(nearshore.spots().console)` / `nearshore.terrain.trails`.
+**World features (2026-12-02):** escapes, the Nearshore ship, buildings, rock shelters, motorboats and bikes are switched off in `WORLD_FEATURES` (`packages/sim/src/features.ts`) while the world is made faster and better looking; flip a flag to bring one back (`?escapes=all` forces escapes on for a play-test).
+
+Play-test URL options: `?seed=N` (island), `?t=M` (start minute), `?escapes=all` or `?escapes=radio_mast,sunken_pod` (place these escapes instead of the seeded pick); online: `?match=<name>&name=<you>` joins a named match on the local server (`pnpm dev`; seed and clock come from the server, open in two tabs/browsers to see each other). `F3` stats, `[`/`]` clock speed; dev console has `nearshore.teleport(x, z)` / `nearshore.setMinute(m)` / `nearshore.give('fuel_can')` / `nearshore.items()` / `nearshore.sites()` / `nearshore.toStation(i)` / `nearshore.viewSite(i)` / `nearshore.launch(i)` (fix site i and start its launch) / `nearshore.ship()` (the Nearshore's pose) / `nearshore.escape()` / `nearshore.fixAll()` / `nearshore.spots()` / `nearshore.lookAt(nearshore.spots().console)` / `nearshore.terrain.trails` / `nearshore.islands()` / `nearshore.toIsland(2)` / `nearshore.toMarina(1)` (stand on island 1's pier) / `nearshore.places()` (huts, outposts, bunkers and their loot) / `nearshore.toPlace(i)` / `nearshore.toLoot(i, spot)` / `nearshore.viewPlace(i)` / `nearshore.shore()` (lagoon rocks, driftwood) / `nearshore.weather()` (now + forecast) / `nearshore.setWeather({ cloud, rain, fog, storm })` (hold a fixed sky; no argument returns to the forecast) / `nearshore.flash()` / `nearshore.vehicles()` (boats first, then jet skis, then bikes) / `nearshore.board(i)` / `nearshore.toVehicle(i)` (stand beside it) / `nearshore.camera({x,y,z}, {x,y,z})` (parked dev camera; `nearshore.camera()` returns) / `nearshore.net` (online state) / `nearshore.renderer`, `nearshore.view` (the three.js renderer and view camera, for profiling). `M` opens the map. Vehicles: `E` at a boat, jet ski or dirt bike gets on (W/S throttle and brake/reverse, A/D steer, mouse orbits the chase camera), `E` again steps off (onto the pier, the beach, into the water, or beside the bike).
 
 ## Layout
 
@@ -54,7 +59,7 @@ Internal packages export TypeScript source directly (`"exports": "./src/index.ts
 
 | | Dev | Staging | Prod |
 |---|---|---|---|
-| Worker | `nearshore-server-dev` → https://nearshore-server-dev.armanenv.workers.dev | `--env staging` (not deployed yet) | `--env prod` (not deployed yet) |
+| Worker | `nearshore-server-dev` → https://nearshore-server-dev.armanenv.workers.dev (API only; the client runs on Vite) | `--env staging` (not deployed yet) | `nearshore-server-prod` → https://nearshore-server-prod.armanenv.workers.dev (the game + API, `bun run deploy`) |
 | Supabase | `nearshore-dev` (ref `pjgrrfggzkhknrwvtnat`, linked) | TBD | TBD |
 
 The Supabase DB password is in `supabase/.env.local` (gitignored). Client keys are in `apps/client/.env.local` (see `.env.example`).

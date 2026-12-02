@@ -1,25 +1,26 @@
 import * as THREE from 'three';
-import type { Terrain } from '@nearshore/sim';
+import { NEARSHORE, type NearshorePose, type Terrain } from '@nearshore/sim';
 import type { Palette } from '../theme/palette.ts';
 import type { ViewLighting } from '../player/viewmodel.ts';
-import type { StationSite } from '../world/station.ts';
+import type { EscapeSite } from '../world/site-kit.ts';
 
-/** Seconds before liftoff the engine lights. */
-const IGNITION_LEAD = 3;
-/** Liftoff acceleration, m/s². */
-const ASCENT_ACCEL = 4.5;
 const SMOKE_MAX = 700;
-/** Where the camera watches from, in the station's local frame (+z = toward the trail). */
-const CAMERA_LOCAL = new THREE.Vector3(7, 1.7, 9.5);
+/** Docking: seconds the vehicle takes to rise into the bay, and how far below it starts. */
+const DOCK_RISE = 5;
+const DOCK_FROM = 90;
+/** Where the docking shot is filmed from, in the Nearshore's model frame (nose −z). */
+const DOCK_CAMERA = new THREE.Vector3(58, NEARSHORE.bay.y - 38, -NEARSHORE.bay.z + 46);
 
 /**
- * The launch, seen from the pad (§5.3 "visible launches"): the camera leaves
+ * The launch, seen from the site (§5.3 "visible launches"): the camera leaves
  * the player, the engine lights in the last seconds of the countdown, smoke
- * rolls off the pad, and the rocket climbs out. Purely visual: the sim
- * decides when the countdown ends.
+ * or steam rolls off the pad, and the vehicle climbs out (the site moves it,
+ * see `EscapeSite.animate`). Each site sets the look in `site.launch`.
+ * Purely visual: the sim decides when the countdown ends.
  */
-export function createLaunchView(scene: THREE.Scene, site: StationSite, terrain: Terrain, palette: Palette) {
+export function createLaunchView(scene: THREE.Scene, site: EscapeSite, terrain: Pick<Terrain, 'heightAt'>, palette: Palette) {
   const s = palette.station;
+  const style = site.launch;
 
   // Flame: two open cones hanging from the nozzle, additive.
   const flame = new THREE.Group();
@@ -46,7 +47,7 @@ export function createLaunchView(scene: THREE.Scene, site: StationSite, terrain:
   glow.position.y = -1.5;
   flame.add(glow);
   flame.visible = false;
-  site.rocket.add(flame);
+  site.vehicle.add(flame);
 
   // Smoke: soft round points, simulated on the CPU.
   const positions = new Float32Array(SMOKE_MAX * 3);
@@ -67,7 +68,7 @@ export function createLaunchView(scene: THREE.Scene, site: StationSite, terrain:
   geometry.setAttribute('aHeat', new THREE.BufferAttribute(heats, 1).setUsage(THREE.DynamicDrawUsage));
   const uniforms = {
     uScale: { value: 500 },
-    uSmoke: { value: new THREE.Color(s.smoke) },
+    uSmoke: { value: new THREE.Color(style.smoke === 'steam' ? s.steam : s.smoke) },
     uFlame: { value: new THREE.Color(s.flame) },
     uLit: { value: new THREE.Color(1, 1, 1) },
   };
@@ -185,28 +186,59 @@ export function createLaunchView(scene: THREE.Scene, site: StationSite, terrain:
     for (const name of ['position', 'aSize', 'aAlpha', 'aHeat']) geometry.getAttribute(name).needsUpdate = true;
   };
 
+  const shipFrame = new THREE.Matrix4();
+  const shipPos = new THREE.Vector3();
+  const shipRot = new THREE.Quaternion();
+  const shipEuler = new THREE.Euler();
+  const unit = new THREE.Vector3(1, 1, 1);
+  const bayWorld = new THREE.Vector3();
+  const target = new THREE.Vector3();
+  const local = new THREE.Vector3();
   const cameraPos = new THREE.Vector3();
   const lookAt = new THREE.Vector3();
-  const rocketWorld = new THREE.Vector3();
   let active = false;
-  let ascent = 0;
 
   return {
+    /**
+     * The last act: the vehicle rises into the Nearshore's docking bay,
+     * filmed from beside the ship. `t` is seconds since the cut.
+     */
+    dock(t: number, pose: NearshorePose, camera: THREE.PerspectiveCamera) {
+      shipFrame.compose(
+        shipPos.set(pose.x, pose.y, pose.z),
+        shipRot.setFromEuler(shipEuler.set(0, pose.yaw, pose.roll, 'YXZ')),
+        unit,
+      );
+      bayWorld.set(NEARSHORE.bay.x, NEARSHORE.bay.y, -NEARSHORE.bay.z).applyMatrix4(shipFrame);
+      const u = THREE.MathUtils.clamp(t / DOCK_RISE, 0, 1);
+      const ease = 1 - (1 - u) ** 3;
+      // The vehicle's focus point (its middle) travels up into the bay.
+      target.copy(bayWorld);
+      target.y -= DOCK_FROM * (1 - ease) + 4;
+      site.group.updateMatrixWorld(true);
+      site.vehicle.position.copy(site.group.worldToLocal(local.copy(target))).sub(style.focus);
+      site.vehicle.rotation.set(0, 0, 0);
+      site.vehicle.updateMatrixWorld(true);
+      flame.scale.setScalar(style.flame * (0.5 - 0.4 * u));
+      flame.visible = style.flame > 0 && u < 1;
+      glow.intensity = 0;
+      stepSmoke(1 / 60, 0, false);
+      camera.position.copy(DOCK_CAMERA).applyMatrix4(shipFrame);
+      lookAt.copy(bayWorld).lerp(target, 0.5);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(lookAt);
+    },
+
     /** Starts the sequence: the camera moves to the pad. */
     begin() {
       active = true;
       smoke.visible = true;
-      cameraPos.copy(CAMERA_LOCAL).applyMatrix4(site.group.matrixWorld);
+      cameraPos.copy(style.camera).applyMatrix4(site.group.matrixWorld);
       cameraPos.y = Math.max(cameraPos.y, terrain.heightAt(cameraPos.x, cameraPos.z) + 1.7);
     },
 
     get active() {
       return active;
-    },
-
-    /** Height the rocket has climbed, in meters. */
-    get ascent() {
-      return ascent;
     },
 
     /**
@@ -216,28 +248,29 @@ export function createLaunchView(scene: THREE.Scene, site: StationSite, terrain:
     update(dt: number, toLiftoff: number, camera: THREE.PerspectiveCamera, lighting: ViewLighting, height: number) {
       if (!active) return;
       const climbing = Math.max(0, -toLiftoff);
-      ascent = 0.5 * ASCENT_ACCEL * climbing * climbing;
-      site.rocket.position.y = ascent;
-      site.rocket.updateMatrixWorld(true);
+      site.vehicle.updateMatrixWorld(true);
 
-      // Engine: lights IGNITION_LEAD seconds out, full thrust at liftoff.
-      const thrust = THREE.MathUtils.clamp((IGNITION_LEAD - toLiftoff) / IGNITION_LEAD, 0, 1);
-      flame.visible = thrust > 0;
+      // Engine: lights `ignitionLead` seconds out, full thrust at liftoff.
+      const lead = style.ignitionLead;
+      const thrust = lead > 0 ? THREE.MathUtils.clamp((lead - toLiftoff) / lead, 0, 1) : 0;
+      flame.visible = style.flame > 0 && thrust > 0;
       const flicker = 0.9 + Math.random() * 0.2;
-      flame.scale.set(0.6 + 0.4 * thrust, (0.3 + 0.7 * thrust + climbing * 0.08) * flicker, 0.6 + 0.4 * thrust);
-      glow.intensity = thrust * 900 * flicker;
+      const size = style.flame;
+      flame.scale.set(size * (0.6 + 0.4 * thrust), size * (0.3 + 0.7 * thrust + climbing * 0.08) * flicker, size * (0.6 + 0.4 * thrust));
+      glow.intensity = style.flame > 0 ? thrust * 900 * size * flicker : 0;
 
-      nozzleWorld.copy(site.nozzle).applyMatrix4(site.rocket.matrixWorld);
-      const venting = toLiftoff < IGNITION_LEAD + 4;
-      stepSmoke(dt, thrust > 0 ? 50 + 60 * thrust : venting ? 10 : 0, thrust > 0);
+      nozzleWorld.copy(site.nozzle).applyMatrix4(site.vehicle.matrixWorld);
+      const venting = toLiftoff < lead + 4;
+      const rate = style.smoke === 'none' ? 0 : (thrust > 0 ? 50 + 60 * thrust : venting && lead > 0 ? 10 : 0) * (style.smoke === 'steam' ? 0.8 : 1);
+      stepSmoke(dt, rate, thrust > 0 && style.smoke === 'exhaust');
 
       uniforms.uLit.value.copy(lighting.lightColor).multiplyScalar(0.35).add(lighting.ambient);
       uniforms.uScale.value = (height * 0.5) / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
 
-      // Camera: on the pad, looking up at the rocket as it climbs, shaking with the thrust.
-      rocketWorld.set(0, 7, 0).applyMatrix4(site.rocket.matrixWorld);
-      lookAt.copy(rocketWorld);
-      const shake = thrust * Math.max(0, 1 - climbing / 8) * 0.06;
+      // Camera: at the site, following the vehicle as it climbs, shaking with the thrust.
+      lookAt.copy(style.focus).applyMatrix4(site.vehicle.matrixWorld);
+      lookAt.y = Math.max(lookAt.y, site.center.y + style.minLookY);
+      const shake = thrust * Math.max(0, 1 - climbing / 8) * style.shake;
       camera.position.set(
         cameraPos.x + (Math.random() - 0.5) * shake,
         cameraPos.y + (Math.random() - 0.5) * shake,

@@ -6,11 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:prod": "VITE_SERVER_URL= vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@dimforge/rapier3d-compat": "0.21.0",
     "@nearshore/content": "workspace:*",
     "@nearshore/shared": "workspace:*",
     "@nearshore/sim": "workspace:*",

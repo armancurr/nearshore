@@ -56,15 +56,23 @@ export function createForestField(seed: number): (x: number, z: number) => numbe
   return (x, z) => fbm(noise, x / 90, z / 90, 3) * 0.5 + 0.5;
 }
 
+/** The forest field of one island, in world coordinates (the field itself lives in the island's frame). */
+export function islandForestField(terrain: Pick<Terrain, 'seed' | 'center'>): (x: number, z: number) => number {
+  const field = createForestField(terrain.seed);
+  const { x: cx, z: cz } = terrain.center;
+  return (x, z) => field(x - cx, z - cz);
+}
+
 export function scatterLayer(terrain: Terrain, layer: ScatterLayer, layerIndex: number): Placement[] {
   const seed = deriveSeed(terrain.seed, 1000 + layerIndex);
   const rng = createRng(seed);
-  const forest = createForestField(terrain.seed);
+  const forest = islandForestField(terrain);
   const out: Placement[] = [];
 
   // Jittered grid: one candidate per cell keeps a rough minimum spacing.
   const cell = Math.sqrt(100 / layer.density);
-  const half = terrain.params.size / 2;
+  const { originX, originZ } = terrain;
+  const { x: cx0, z: cz0 } = terrain.center;
   const cells = Math.floor(terrain.params.size / cell);
   const [minH, maxH] = layer.height;
   const pickModel = createPicker(layer.models.length, layer.weights);
@@ -82,8 +90,8 @@ export function scatterLayer(terrain: Terrain, layer: ScatterLayer, layerIndex: 
       const scl = rng.next();
       const keep = rng.next();
 
-      const x = -half + (cx + jx) * cell;
-      const z = -half + (cz + jz) * cell;
+      const x = originX + (cx + jx) * cell;
+      const z = originZ + (cz + jz) * cell;
       const h = terrain.heightAt(x, z);
       if (h < minH || h > maxH) continue;
       if (terrain.slopeAt(x, z) > layer.maxSlopeDeg) continue;
@@ -98,7 +106,7 @@ export function scatterLayer(terrain: Terrain, layer: ScatterLayer, layerIndex: 
         p = layer.habitat === 'forest' ? inForest : 1 - inForest;
       }
       if (patchNoise) {
-        const f = fbm(patchNoise, x / patchScale, z / patchScale, 2) * 0.5 + 0.5;
+        const f = fbm(patchNoise, (x - cx0) / patchScale, (z - cz0) / patchScale, 2) * 0.5 + 0.5;
         p *= lerp(1, smoothstep(0.32, 0.68, f), clumping);
       }
       if (keep >= p) continue;

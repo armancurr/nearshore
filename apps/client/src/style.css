@@ -59,6 +59,21 @@ body {
   color: var(--ui-error);
 }
 
+#clock-weather {
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ui-textMuted);
+}
+
+#clock-weather::before {
+  content: '· ';
+}
+
+#clock-weather[data-weather='storm'] {
+  color: var(--ui-warn);
+}
+
 #clock-scale {
   font-family: ui-monospace, monospace;
   font-size: 12px;
@@ -568,4 +583,46 @@ body {
 
 #hud[data-cinematic] > :not(.hud-clock):not(.hud-countdown) {
   display: none;
+}
+
+/* Connection status, under the clock. */
+.hud-net {
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: var(--ui-panel);
+  font-size: 12px;
+  color: var(--ui-textMuted);
+  white-space: nowrap;
+}
+
+.hud-net[data-warn] {
+  color: var(--ui-warn);
+}
+
+/* The map (M): the archipelago, centered over the view. */
+.hud-map {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  background: var(--ui-overlay);
+}
+
+.hud-map canvas {
+  width: min(86vh, 92vw);
+  height: min(86vh, 92vw);
+  border-radius: 10px;
+  box-shadow: 0 10px 40px var(--ui-overlay);
+}
+
+.hud-map-hint {
+  margin: 0;
+  color: var(--ui-textMuted);
+  font-size: 13px;
 }

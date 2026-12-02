@@ -98,8 +98,12 @@ export type VegetationSetDef = z.infer<typeof VegetationSetDef>;
  * faults, and each match breaks a few of them at random. New escape = new
  * definition here, not engine code.
  */
-export const SiteSlot = z.enum(['summit']);
+export const SiteSlot = z.enum(['summit', 'cliff', 'lagoon', 'canopy']);
 export type SiteSlot = z.infer<typeof SiteSlot>;
+
+/** The site builder (layout in `@nearshore/sim`, look in the client) an escape uses. */
+export const SiteKind = z.enum(['rocket_pad', 'radio_mast', 'silo', 'pod', 'balloon']);
+export type SiteKind = z.infer<typeof SiteKind>;
 
 export const PartNeed = z.object({
   item: ContentId,
@@ -131,6 +135,11 @@ export const EscapeDef = z
     name: z.string().min(1),
     description: z.string().default(''),
     site: SiteSlot,
+    kind: SiteKind,
+    /** Where it is, for the HUD when you're far away, e.g. "on the summit". */
+    where: z.string().min(1),
+    /** What to do on arrival, e.g. "inspect the console in the control hut". */
+    inspectHint: z.string().min(1),
     /** How many faults are broken each match, [min, max]. */
     faultCount: Range.refine(([min]) => Number.isInteger(min) && min >= 1, 'faultCount must be whole and ≥ 1'),
     faults: z.array(FaultDef).min(1),
@@ -142,7 +151,16 @@ export const EscapeDef = z
         /** Prompt at that spot, e.g. "Board the rocket". */
         prompt: z.string().min(1),
         /** Countdown from boarding to liftoff (the escape happens at zero). */
-        countdownSeconds: z.number().positive().max(120),
+        countdownSeconds: z.number().positive().max(300),
+        /**
+         * `board`: the player goes aboard at once and watches the countdown.
+         * `hold`: the player keeps playing and must stay within `holdRadius`
+         * of the launch spot until pickup; leaving it aborts the countdown.
+         */
+        mode: z.enum(['board', 'hold']).default('board'),
+        holdRadius: z.number().positive().default(20),
+        /** Lightning stands the countdown still (drones and balloons need clear air). */
+        weatherHold: z.boolean().default(false),
       }),
   })
   .refine((e) => e.faultCount[1] <= e.faults.length, {
@@ -150,6 +168,18 @@ export const EscapeDef = z
     path: ['faultCount'],
   });
 export type EscapeDef = z.infer<typeof EscapeDef>;
+
+/**
+ * A loot table (§Phase 8): what a kind of loot spot can hold. Surfaces (a
+ * table, a shelf) hold one item at `chance`; crates hold `rolls` items.
+ */
+export const LootTableDef = z.object({
+  id: ContentId,
+  chance: z.number().min(0).max(1),
+  rolls: Range.refine(([min]) => Number.isInteger(min) && min >= 0, 'rolls must be whole'),
+  entries: z.array(z.object({ item: ContentId, weight: z.number().positive() })).min(1),
+});
+export type LootTableDef = z.infer<typeof LootTableDef>;
 
 function checkUniqueIds(
   ctx: z.RefinementCtx,
@@ -171,6 +201,7 @@ export const ContentBundle = z
     items: z.array(ItemDef),
     vegetationSets: z.array(VegetationSetDef),
     escapes: z.array(EscapeDef).default([]),
+    lootTables: z.array(LootTableDef).default([]),
   })
   .superRefine((bundle, ctx) => {
     checkUniqueIds(ctx, bundle.items, ['items'], 'item');
@@ -184,6 +215,14 @@ export const ContentBundle = z
           if (!itemIds.has(ref)) {
             ctx.addIssue({ code: 'custom', message: `unknown item "${ref}"`, path: ['escapes', e, 'faults', f, 'repair'] });
           }
+        }
+      }
+    }
+    checkUniqueIds(ctx, bundle.lootTables, ['lootTables'], 'loot table');
+    for (const [t, table] of bundle.lootTables.entries()) {
+      for (const [e, entry] of table.entries.entries()) {
+        if (!itemIds.has(entry.item)) {
+          ctx.addIssue({ code: 'custom', message: `unknown item "${entry.item}"`, path: ['lootTables', t, 'entries', e, 'item'] });
         }
       }
     }

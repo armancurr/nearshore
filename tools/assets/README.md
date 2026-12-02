@@ -2,16 +2,21 @@
 
 `gltf-transform` scripts that turn downloaded packs into optimized GLBs (§6.4, §8). Source packs are not committed; record every pack in `assets/CREDITS.md` first.
 
-## Stylized Nature MegaKit
+## Trees and bushes (EZ-Tree)
 
-1. Download the free **Standard** version from https://quaternius.com/packs/stylizednaturemegakit.html (CC0) and unzip it.
-2. Build the GLB:
+```sh
+pnpm --filter @nearshore/tools-assets trees
+```
 
-   ```sh
-   pnpm --filter @nearshore/tools-assets nature "/path/to/Stylized Nature MegaKit/glTF"
-   ```
+Generates the trees and bushes in `build-trees.ts` (`TREES`) with [EZ-Tree](https://github.com/dgreenheck/ez-tree) (MIT) in Node and writes `apps/client/public/assets/trees/trees.glb`: one root node per tree (`Oak_1`, `Pine_2`, `Bush_1`, …) plus `<name>_lod1` and `<name>_lod2` variants with fewer, larger leaf cards and simplified bark, which the vegetation streamer swaps to at a distance. Leaf normals are bent outward from the crown so a canopy lights as a volume. Bark textures (Poly Haven and texturecan, CC0) and leaf cards ship with EZ-Tree.
 
-This writes `apps/client/public/assets/nature/nature.glb`: one root node per model (named after the file, e.g. `CommonTree_1`), shared textures stored once as 1024px WebP, geometry meshopt-compressed. Vegetation content definitions (`packages/content/src/defs/vegetation.ts`) refer to models by those node names.
+## Ground plants
+
+```sh
+pnpm --filter @nearshore/tools-assets plants
+```
+
+Downloads the Poly Haven plant scans listed in `build-plants.ts` (`PLANTS`) and writes `apps/client/public/assets/plants/plants.glb`. Scans that hold several variants side by side are split into one root node per variant, named after the scan's node (`fern_02_b`, `calathea_orbifolia_01_a`, …). Leaves are alpha-tested (MASK) and simplified hard, since the vegetation layers instance them by the thousand. Shares its pipeline with the item props (`pack.ts`).
 
 ## Terrain textures
 
@@ -53,3 +58,16 @@ Downloads the Poly Haven prop scans listed in `build-props.ts` (`PROPS`, 1K glTF
 - Simplified to a triangle budget, textures 512px WebP, geometry meshopt-compressed.
 
 Item definitions (`packages/content/src/defs/items.ts`) refer to props by node name; `proc_*` models are procedural props built by the client (`apps/client/src/world/props.ts`) for items with no fitting CC0 model.
+
+## Marina (pier and motorboat)
+
+```sh
+pnpm --filter @nearshore/tools-assets marina
+```
+
+Writes `apps/client/public/assets/marina/marina.glb` from Poly Haven's `modular_wooden_pier` (CC0), the "Fisher boat" by Batuhan13, the "Jetski" by cm21 and the "Dirt Bike" by KobieCaestecker (all CC BY 4.0, downloaded from the Objaverse mirror of Sketchfab into `.cache/objaverse/`):
+
+- `pier_mid`, `pier_mid_b`, `pier_end`, `pier_ramp`: pier sections centered on their footprints, deck at y = 0, running along z (sea end toward +z). Section spacing and the ramp's drop are in `MARINA` (`packages/sim/src/marina.ts`); change both together.
+- `fishing_boat`: scaled to 6.2 m, bow toward −z, origin on the waterline (`BOAT_WATERLINE`). Hull size and draft are in `MARINA_BOAT`.
+- `jet_ski`: scaled to 3.2 m, simplified to 9k triangles, bow toward −z, origin on the waterline (`floor` in `VEHICLES`). Hull size is `JET_SKI_HULL`.
+- `dirt_bike`: scaled to 2.1 m, front toward −z, tires on y = 0. Its size and wheelbase are in `BIKE` (`packages/sim/src/bike.ts`). The build prints where each vehicle's highest point is (the handlebars, toward −z) to check the turn.

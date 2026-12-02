@@ -9,7 +9,7 @@ const DRAW_DISTANCE = 90;
  * Renders the items lying in the world. Each item is its own small mesh,
  * tilted to the ground under it; the one under the crosshair glows.
  */
-export function createWorldItemsView(terrain: Terrain, models: ItemModels) {
+export function createWorldItemsView(terrain: Pick<Terrain, 'normalAt'>, models: ItemModels) {
   const group = new THREE.Group();
   group.name = 'world-items';
   const objects = new Map<number, THREE.Object3D>();

@@ -121,9 +121,6 @@ importers:
 
   apps/client:
     dependencies:
-      '@dimforge/rapier3d-compat':
-        specifier: 0.21.0
-        version: 0.21.0
       '@nearshore/content':
         specifier: workspace:*
         version: link:../../packages/content
@@ -176,6 +173,9 @@ importers:
 
   tools/assets:
     devDependencies:
+      '@dgreenheck/ez-tree':
+        specifier: 1.1.0
+        version: 1.1.0(three@0.187.0)
       '@gltf-transform/cli':
         specifier: ^4.5.1
         version: 4.5.1(@types/node@24.19.4)
@@ -194,6 +194,9 @@ importers:
       sharp:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@24.19.4)
+      three:
+        specifier: ^0.187.0
+        version: 0.187.0
 
 packages:
 
@@ -263,11 +266,13 @@ packages:
   '@dabh/diagnostics@2.0.9':
     resolution: {integrity: sha512-R6siwR65Hm+3yfgP7o8DKhNvputQAwfoz9zTc3kyDudnomj2/BcLmD+uGQQPICjuFUp8ounPBU+jmKsocwVVAg==}
 
+  '@dgreenheck/ez-tree@1.1.0':
+    resolution: {integrity: sha512-6pvS6hD6B6h00dm0SnkgYeT4ABU5Y1Z9M44p1tXiV5C0eKrQy2sKECXshoaUv0qAOqYVL68w/PwadUxDFDiHUg==}
+    peerDependencies:
+      three: '>=0.167'
+
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
-
-  '@dimforge/rapier3d-compat@0.21.0':
-    resolution: {integrity: sha512-tCl1HPGwOhn5aCQbgqWbOH+Nx/5fnr3IPAnzQuR7zIhC/raqi2yxC6LhvZqjdI2El5hQgY5RDAwDrAjAi2FdPA==}
 
   '@donmccurdy/caporal@0.0.10':
     resolution: {integrity: sha512-VdaJjOqYFYcDTM5We2x8cL+B+U9UFQvq0iW2ypqEGX31SDf2oYFjEg7INEJorBwJJnFNXV8jXoYGzJyLeYl1EQ==}
@@ -2140,9 +2145,11 @@ snapshots:
       enabled: 2.0.0
       kuler: 2.0.0
 
-  '@dimforge/rapier3d-compat@0.12.0': {}
+  '@dgreenheck/ez-tree@1.1.0(three@0.187.0)':
+    dependencies:
+      three: 0.187.0
 
-  '@dimforge/rapier3d-compat@0.21.0': {}
+  '@dimforge/rapier3d-compat@0.12.0': {}
 
   '@donmccurdy/caporal@0.0.10':
     dependencies:

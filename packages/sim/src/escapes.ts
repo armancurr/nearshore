@@ -141,10 +141,42 @@ export function startLaunch(state: EscapeState, elapsedMs: number): EscapeState 
   return canLaunch(state) ? { ...state, launchStartedMs: elapsedMs } : state;
 }
 
-/** Ms left on the launch countdown (0 = lifted off), or null before launch. */
-export function launchRemainingMs(state: EscapeState, elapsedMs: number, countdownMs: number): number | null {
+/** Calls off a running launch (a `hold` launch whose player left the zone); the faults stay fixed. */
+export function abortLaunch(state: EscapeState): EscapeState {
+  return state.launchStartedMs === null ? state : { ...state, launchStartedMs: null };
+}
+
+/** Something that stops a countdown at a match time (lightning over a drone or balloon launch). */
+export type LaunchHold = (ms: number) => boolean;
+
+/** How finely a held countdown is sampled, ms. */
+const HOLD_STEP_MS = 250;
+
+/** Countdown time run between `fromMs` and `toMs`: all of it, less the time held. */
+function countedMs(fromMs: number, toMs: number, held: LaunchHold | undefined): number {
+  if (!held) return Math.max(0, toMs - fromMs);
+  let counted = 0;
+  for (let t = fromMs; t < toMs; t += HOLD_STEP_MS) if (!held(t)) counted += Math.min(HOLD_STEP_MS, toMs - t);
+  return counted;
+}
+
+/** Match time the countdown reaches zero (later than start + countdown if it was held). */
+export function liftoffAtMs(startMs: number, countdownMs: number, held?: LaunchHold): number {
+  if (!held) return startMs + countdownMs;
+  let left = countdownMs;
+  let t = startMs;
+  // Past the end of the match it no longer matters.
+  while (left > 0 && t < MATCH_DURATION_MS + countdownMs) {
+    if (!held(t)) left -= HOLD_STEP_MS;
+    t += HOLD_STEP_MS;
+  }
+  return t + Math.min(0, left);
+}
+
+/** Ms left on the launch countdown (0 = lifted off), or null before launch. A held countdown stands still. */
+export function launchRemainingMs(state: EscapeState, elapsedMs: number, countdownMs: number, held?: LaunchHold): number | null {
   if (state.launchStartedMs === null) return null;
-  return Math.max(0, state.launchStartedMs + countdownMs - elapsedMs);
+  return Math.max(0, countdownMs - countedMs(state.launchStartedMs, elapsedMs, held));
 }
 
 export type MatchOutcome =
@@ -158,9 +190,9 @@ export type MatchOutcome =
  * Solo match outcome (§3.2): escape when the countdown reaches zero before
  * the world ends; lose at 30:00 otherwise (a countdown still running counts).
  */
-export function matchOutcome(state: EscapeState, elapsedMs: number, countdownMs: number): MatchOutcome {
+export function matchOutcome(state: EscapeState, elapsedMs: number, countdownMs: number, held?: LaunchHold): MatchOutcome {
   if (state.launchStartedMs !== null) {
-    const liftoff = state.launchStartedMs + countdownMs;
+    const liftoff = liftoffAtMs(state.launchStartedMs, countdownMs, held);
     if (liftoff < MATCH_DURATION_MS && elapsedMs >= liftoff) return { kind: 'escaped', atMs: liftoff };
   }
   return elapsedMs >= MATCH_DURATION_MS ? { kind: 'lost' } : { kind: 'playing' };

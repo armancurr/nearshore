@@ -2,14 +2,15 @@ import type { ItemDef } from '@nearshore/content';
 import { INVENTORY_SLOTS } from '@nearshore/shared';
 import {
   addItem,
+  CRATE_OPENER,
   createInventory,
   dropPosition,
   entryAt,
   hasRoomFor,
+  countItem,
   removeAt,
-  scatterLooseItems,
   type Inventory,
-  type Terrain,
+  type LootSpot,
   type Vec3,
   type WorldItem,
 } from '@nearshore/sim';
@@ -19,11 +20,14 @@ import type { InputManager } from '../input/input.ts';
 import type { Viewmodel } from './viewmodel.ts';
 import type { WorldItemsView } from '../world/world-items.ts';
 
-/** Loose items along the trails until crates and wrecks hold the loot (next Phase 2 task). */
-const LOOSE_ITEM_COUNT = 80;
+/** Prying a locked crate open, ms (with a crowbar). */
+const PRY_MS = 1600;
 
 export interface ScavengeDeps {
-  terrain: Terrain;
+  /** Loot spots in the places (§Phase 8) and what each holds this match. */
+  spots: readonly LootSpot[];
+  contents: ReadonlyMap<string, readonly string[]>;
+  ground: { heightAt(x: number, z: number): number };
   items: readonly ItemDef[];
   view: WorldItemsView;
   viewmodel: Viewmodel;
@@ -42,7 +46,7 @@ export interface ScavengeFrame {
  * this wires them to input, rendering and the HUD. Single player for now;
  * Phase 4 moves the decisions to the server.
  */
-export function createScavenging({ terrain, items, view, viewmodel, hud, icons }: ScavengeDeps) {
+export function createScavenging({ spots, contents, ground, items, view, viewmodel, hud, icons }: ScavengeDeps) {
   const defs = new Map(items.map((d) => [d.id, d]));
   const def = (id: string) => {
     const d = defs.get(id);
@@ -75,13 +79,49 @@ export function createScavenging({ terrain, items, view, viewmodel, hud, icons }
     });
   };
 
-  for (const item of scatterLooseItems(terrain, {
-    pool: items.map((d) => ({ item: d.id, weight: 1 })),
-    count: LOOSE_ITEM_COUNT,
-    trailOffset: [0.9, 2.2],
-    firstUid: nextUid,
-  })) {
-    place(item);
+  /** A few items set down around a point, facing `rotY`. */
+  const setDown = (list: readonly string[], x: number, y: number, z: number, rotY: number) => {
+    list.forEach((item, k) => {
+      const a = rotY + k * 2.1;
+      const r = k === 0 ? 0 : 0.22;
+      place({ uid: nextUid, item, x: x + Math.cos(a) * r, y, z: z + Math.sin(a) * r, rotY: rotY + k * 0.9 });
+    });
+  };
+
+  // Loose items on surfaces; crates are opened first.
+  const crates = new Map<string, Interactable>();
+  for (const spot of spots) {
+    const list = contents.get(spot.id) ?? [];
+    if (spot.kind === 'surface') {
+      setDown(list, spot.x, spot.y, spot.z, spot.rotY);
+      continue;
+    }
+    const locked = spot.kind === 'locked_crate';
+    let pried = 0;
+    const open = () => {
+      crates.delete(spot.id);
+      setDown(list, spot.x, spot.y, spot.z, spot.rotY);
+      hud.toast(list.length > 0 ? `Crate: ${list.map((i) => def(i).name).join(', ')}` : 'The crate is empty');
+    };
+    crates.set(spot.id, {
+      x: spot.x,
+      y: spot.y - 0.25,
+      z: spot.z,
+      prompt: () => {
+        if (!locked) return { text: 'Open the crate' };
+        if (countItem(inventory, CRATE_OPENER) === 0) return { text: 'Locked crate · needs a Crowbar', blocked: true };
+        return { text: pried > 0 ? 'Prying it open…' : 'Pry the crate open', key: 'Hold E', ...(pried > 0 ? { progress: pried / PRY_MS } : {}) };
+      },
+      ...(locked
+        ? {
+            hold: (dtMs: number) => {
+              if (countItem(inventory, CRATE_OPENER) === 0) return;
+              pried += dtMs;
+              if (pried >= PRY_MS) open();
+            },
+          }
+        : { interact: () => open() }),
+    });
   }
 
   /** Slot starts you can stop on: each item's first slot, and every empty slot. */
@@ -135,7 +175,7 @@ export function createScavenging({ terrain, items, view, viewmodel, hud, icons }
     if (!removed) return;
     inventory = removed.inventory;
     selected = removed.entry.slot;
-    const at = dropPosition(frame.feet, frame.yaw, terrain.heightAt);
+    const at = dropPosition(frame.feet, frame.yaw, ground.heightAt);
     place({ uid: removed.entry.uid, item: removed.entry.item, ...at, rotY: frame.yaw });
   };
 
@@ -151,8 +191,11 @@ export function createScavenging({ terrain, items, view, viewmodel, hud, icons }
       refreshHud();
     },
     worldItems: (): IterableIterator<WorldItem> => world.values(),
-    /** Items on the ground, as interaction targets. */
-    interactables: (): IterableIterator<Interactable> => targets.values(),
+    /** Items on the ground and unopened crates, as interaction targets. */
+    *interactables(): Generator<Interactable> {
+      yield* targets.values();
+      yield* crates.values();
+    },
 
     update(input: InputManager, frame: ScavengeFrame) {
       for (let i = 0; i < inventory.capacity; i++) {

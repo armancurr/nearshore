@@ -10,6 +10,7 @@ import {
   type ThermalParams,
 } from './erosion.ts';
 import { carveTrails, DEFAULT_TRAILS, planTrails, type TrailNetwork, type TrailParams } from './trails.ts';
+import { createForestField, FOREST_THRESHOLD } from './scatter.ts';
 
 /**
  * Island heightmap (§3: one template, varied per island by noise). Pure and
@@ -49,6 +50,35 @@ export interface IslandParams {
   trails: TrailParams;
   /** Flat pad cut into the summit for the summit escape site (§3 escape slots). */
   summitPad: { radius: number; blend: number };
+  /** A stretch of sea cliff on one side of the island, with a pad on top (cliff slot). */
+  cliff?: CliffParams | undefined;
+  /** A sheltered lagoon basin with a channel out to the sea (lagoon slot). */
+  lagoon?: LagoonParams | undefined;
+  /** A level clearing deep in the forest (canopy slot). */
+  canopy?: { radius: number; blend: number } | undefined;
+}
+
+export interface CliffParams {
+  /** Half-width of the cliff stretch, as an angle around the island center (radians). */
+  halfAngle: number;
+  /** Height of the cliff top above the sea, in meters. */
+  height: number;
+  /** Depth of the sea at the cliff foot, in meters. */
+  footDepth: number;
+  /** Radius of the level pad on the cliff top. */
+  padRadius: number;
+}
+
+export interface LagoonParams {
+  /** Basin radius, in meters. */
+  radius: number;
+  /** Water depth in the middle of the basin. */
+  depth: number;
+  /** Basin center, as a fraction of the coastline radius out from the island center. */
+  offset: number;
+  /** Width and depth of the channel out to the sea. */
+  channelWidth: number;
+  channelDepth: number;
 }
 
 export const DEFAULT_ISLAND: IslandParams = {
@@ -87,7 +117,18 @@ export interface SiteSlot {
   radius: number;
 }
 
-export type SiteSlotName = 'summit';
+export type SiteSlotName = 'summit' | 'cliff' | 'lagoon' | 'canopy';
+
+export interface IslandSites {
+  /** Level pad on the highest point; every island has one. */
+  readonly summit: SiteSlot;
+  /** Level pad on a sea-cliff top; `y` is the pad height. */
+  readonly cliff?: SiteSlot & { readonly yaw: number };
+  /** Lagoon basin: `y` is the floor at its center; `shore` is where the trail reaches the water. */
+  readonly lagoon?: SiteSlot & { readonly shore: Vec3 };
+  /** Level clearing in the forest. */
+  readonly canopy?: SiteSlot;
+}
 
 export interface Terrain {
   readonly seed: number;
@@ -96,12 +137,16 @@ export interface Terrain {
   readonly heights: Float32Array;
   /** Distance between neighboring vertices, in meters. */
   readonly cellSize: number;
-  /** World x/z of vertex (0, 0). */
-  readonly origin: number;
+  /** World x of vertex (0, 0). */
+  readonly originX: number;
+  /** World z of vertex (0, 0). */
+  readonly originZ: number;
+  /** World position of the island's middle (the heightmap is centered on it). */
+  readonly center: { readonly x: number; readonly z: number };
   /** Trails from the beaches to the peaks. */
   readonly trails: TrailNetwork;
   /** Level pads for escape sites, by slot. */
-  readonly sites: Readonly<Record<SiteSlotName, SiteSlot>>;
+  readonly sites: IslandSites;
   /** Per vertex: distance to the nearest trail centerline, capped at TRAIL_DISTANCE_MAX. */
   readonly trailDistance: Float32Array;
   /** Bilinear height at a world position (clamped to the heightmap edge). */
@@ -119,11 +164,12 @@ export function createGridSampler(
   values: Float32Array,
   res: number,
   cellSize: number,
-  origin: number,
+  originX: number,
+  originZ: number = originX,
 ): (x: number, z: number) => number {
   return (x, z) => {
-    const gx = clamp((x - origin) / cellSize, 0, res - 1);
-    const gz = clamp((z - origin) / cellSize, 0, res - 1);
+    const gx = clamp((x - originX) / cellSize, 0, res - 1);
+    const gz = clamp((z - originZ) / cellSize, 0, res - 1);
     const ix = Math.min(Math.floor(gx), res - 2);
     const iz = Math.min(Math.floor(gz), res - 2);
     const fx = gx - ix;
@@ -133,7 +179,19 @@ export function createGridSampler(
   };
 }
 
-export function generateIsland(seed: number, params: IslandParams = DEFAULT_ISLAND): Terrain {
+/** Width of the band along the heightmap edge that is eased down to the seabed, in meters. */
+const EDGE_FADE = 24;
+
+/**
+ * Generates one island. Everything is built in the island's own frame
+ * (centered on the origin) and then moved to `center`, so the same seed and
+ * params give the same island wherever it sits in the archipelago.
+ */
+export function generateIsland(
+  seed: number,
+  params: IslandParams = DEFAULT_ISLAND,
+  center: { x: number; z: number } = { x: 0, z: 0 },
+): Terrain {
   const { size, resolution: res } = params;
   const cellSize = size / (res - 1);
   const origin = -size / 2;
@@ -171,29 +229,79 @@ export function generateIsland(seed: number, params: IslandParams = DEFAULT_ISLA
     }
   }
 
-  // 3. A level pad on the summit for its escape site, before the trails, so
-  //    the main trail climbs onto the pad.
-  const summit = flattenPad(heights, res, cellSize, origin, params.summitPad.radius, params.summitPad.blend);
+  // 3. Coast features that erosion would wear away: sea cliffs and a lagoon.
+  //    Then the outer band eases down to the seabed, so islands meet the open sea seamlessly.
+  const rng = createRng(deriveSeed(seed, 10));
+  const coast = createCoastField(seed, params);
+  const cliffAngle = rng.next() * Math.PI * 2;
+  // The lagoon faces away from the cliff, so the two never fight.
+  const lagoonAngle = cliffAngle + Math.PI + (rng.next() - 0.5) * 1.2;
+  if (params.cliff) cutCliff(heights, res, cellSize, origin, params, params.cliff, cliffAngle, coast, seed);
+  const lagoon = params.lagoon ? cutLagoon(heights, res, cellSize, origin, params, params.lagoon, lagoonAngle, seed) : null;
+  for (let iz = 0; iz < res; iz++) {
+    for (let ix = 0; ix < res; ix++) {
+      const edge = Math.min(ix, iz, res - 1 - ix, res - 1 - iz) * cellSize;
+      const i = iz * res + ix;
+      heights[i] = lerp(-params.seabedDepth, heights[i]!, smoothstep(0, EDGE_FADE, edge));
+    }
+  }
 
-  // 4. Trails, planned on the uncut ground and then cut in.
-  const trails = planTrails(
+  // 4. Level pads for escape sites, before the trails, so trails climb onto them.
+  const summit = flattenPad(heights, res, cellSize, origin, params.summitPad.radius, params.summitPad.blend);
+  let cliff: (SiteSlot & { yaw: number }) | null = null;
+  if (params.cliff) {
+    const at = cliffPadCenter(params, params.cliff, cliffAngle, coast);
+    const pad = flattenPad(heights, res, cellSize, origin, params.cliff.padRadius, 8, at);
+    // Local +z of the site points out to sea, over the cliff edge.
+    cliff = { ...pad, yaw: Math.atan2(Math.cos(cliffAngle), Math.sin(cliffAngle)) };
+  }
+  let canopy: SiteSlot | null = null;
+  if (params.canopy) {
+    const at = findCanopySpot(heights, res, cellSize, origin, seed, summit, lagoon);
+    if (at) canopy = flattenPad(heights, res, cellSize, origin, params.canopy.radius, params.canopy.blend, at);
+  }
+
+  // 5. Trails, planned on the uncut ground and then cut in: beaches to the
+  //    summit, branches to the other peaks and to every escape slot.
+  const destinations = [cliff, canopy, lagoon?.shore].filter((d): d is { x: number; y: number; z: number } => d !== null && d !== undefined);
+  const localTrails = planTrails(
     createGridSampler(heights, res, cellSize, origin),
     size,
     deriveSeed(seed, 8),
     params.trails,
+    destinations,
   );
   const trailDistance = carveTrails(
     heights,
     res,
     cellSize,
     origin,
-    trails.trails,
+    localTrails.trails,
     params.trails,
     TRAIL_DISTANCE_MAX,
   );
 
-  const heightAt = createGridSampler(heights, res, cellSize, origin);
-  const trailDistanceAt = createGridSampler(trailDistance, res, cellSize, origin);
+  // 6. Into world space.
+  const cx = center.x;
+  const cz = center.z;
+  const move = <T extends { x: number; z: number }>(p: T): T => ({ ...p, x: p.x + cx, z: p.z + cz });
+  const trails: TrailNetwork = {
+    trails: localTrails.trails.map((t) => ({ kind: t.kind, points: t.points.map(move) })),
+    trailheads: localTrails.trailheads.map(move),
+    summit: move(localTrails.summit),
+    peaks: localTrails.peaks.map(move),
+  };
+  const sites: IslandSites = {
+    summit: move(summit),
+    ...(cliff ? { cliff: move(cliff) } : {}),
+    ...(lagoon ? { lagoon: { ...move(lagoon.slot), shore: move(lagoon.shore) } } : {}),
+    ...(canopy ? { canopy: move(canopy) } : {}),
+  };
+
+  const originX = origin + cx;
+  const originZ = origin + cz;
+  const heightAt = createGridSampler(heights, res, cellSize, originX, originZ);
+  const trailDistanceAt = createGridSampler(trailDistance, res, cellSize, originX, originZ);
 
   const normalAt = (x: number, z: number): Vec3 => {
     const d = cellSize;
@@ -211,9 +319,11 @@ export function generateIsland(seed: number, params: IslandParams = DEFAULT_ISLA
     params,
     heights,
     cellSize,
-    origin,
+    originX,
+    originZ,
+    center: { x: cx, z: cz },
     trails,
-    sites: { summit },
+    sites,
     trailDistance,
     heightAt,
     normalAt,
@@ -223,7 +333,190 @@ export function generateIsland(seed: number, params: IslandParams = DEFAULT_ISLA
 }
 
 /**
- * Levels a disc around the highest point to the mean height inside it (cuts
+ * Normalized distance from the island center to a point, against the
+ * coastline (1 ≈ where the beach meets the sea). Matches the shape noise.
+ */
+function createCoastField(seed: number, params: IslandParams): (x: number, z: number) => number {
+  const coastNoise = createNoise2D(deriveSeed(seed, 1));
+  return (x, z) => {
+    const warp = fbm(coastNoise, x / 140, z / 140, 3) * params.coastWarp;
+    return (Math.hypot(x, z) / params.radius) * (1 + warp);
+  };
+}
+
+/** The coastline sits about here in normalized coast distance (the waterline of `BEACH`). */
+const COAST_RN = 0.95;
+
+/**
+ * A sea cliff: on one side of the island the land keeps its height right up
+ * to the shore and then drops sheer into deep water. Applied after erosion
+ * (thermal erosion would grade it into a slope).
+ */
+function cutCliff(
+  heights: Float32Array,
+  res: number,
+  cellSize: number,
+  origin: number,
+  params: IslandParams,
+  cliff: CliffParams,
+  angle: number,
+  coast: (x: number, z: number) => number,
+  seed: number,
+): void {
+  const edgeNoise = createNoise2D(deriveSeed(seed, 11));
+  const topNoise = createNoise2D(deriveSeed(seed, 12));
+  for (let iz = 0; iz < res; iz++) {
+    const z = origin + iz * cellSize;
+    for (let ix = 0; ix < res; ix++) {
+      const x = origin + ix * cellSize;
+      const off = Math.abs(Math.atan2(Math.sin(Math.atan2(z, x) - angle), Math.cos(Math.atan2(z, x) - angle)));
+      const w = smoothstep(cliff.halfAngle, cliff.halfAngle * 0.55, off);
+      if (w <= 0) continue;
+      // Meters inland from the cliff edge (negative = out at sea). Headlands and
+      // coves at a large scale, crumbled rock at a small one.
+      const inland =
+        (COAST_RN - coast(x, z)) * params.radius +
+        fbm(edgeNoise, x / 55, z / 55, 2) * 9 +
+        fbm(edgeNoise, x / 8 + 17.1, z / 8 - 3.7, 2) * 1.4;
+      const i = iz * res + ix;
+      const h = heights[i]!;
+      let target: number;
+      if (inland < 0) {
+        target = Math.min(h, -cliff.footDepth + Math.max(inland, -40) * 0.15);
+      } else {
+        // A steep face that rounds over at the top (with a ledge part-way up),
+        // then a plateau that slopes gently inland.
+        const top =
+          cliff.height * (0.82 + 0.18 * fbm(topNoise, x / 70, z / 70, 2)) - Math.max(0, inland - 45) * 0.22;
+        const t = clamp(inland / CLIFF_FACE_RUN, 0, 1);
+        const ledge = 0.08 * smoothstep(0.35, 0.5, t) * (1 - smoothstep(0.5, 0.75, t));
+        const face = Math.pow(smoothstep(0, 1, t), 0.65) - ledge;
+        target = Math.max(h, lerp(-cliff.footDepth, top, face));
+      }
+      heights[i] = lerp(h, target, w);
+    }
+  }
+}
+
+/** Horizontal run of a cliff face from the waterline to the top edge, in meters. */
+const CLIFF_FACE_RUN = 9;
+
+/** Center of the cliff-top pad: on the cliff's middle bearing, a little back from the edge. */
+function cliffPadCenter(
+  params: IslandParams,
+  cliff: CliffParams,
+  angle: number,
+  coast: (x: number, z: number) => number,
+): { x: number; z: number } {
+  const dx = Math.cos(angle);
+  const dz = Math.sin(angle);
+  // March out along the bearing to the cliff edge, then step back inland.
+  let r = 0;
+  while (r < params.size / 2 && coast(dx * r, dz * r) < COAST_RN) r += 1;
+  const back = cliff.padRadius + 7;
+  return { x: dx * (r - back), z: dz * (r - back) };
+}
+
+/**
+ * A lagoon: a shallow sheltered basin cut into the lowland, joined to the
+ * sea by a channel. Only ever lowers the ground, along banks that grade back
+ * into the surrounding land.
+ */
+function cutLagoon(
+  heights: Float32Array,
+  res: number,
+  cellSize: number,
+  origin: number,
+  params: IslandParams,
+  lagoon: LagoonParams,
+  angle: number,
+  seed: number,
+): { slot: SiteSlot; shore: Vec3 } {
+  const dx = Math.cos(angle);
+  const dz = Math.sin(angle);
+  const dist = params.radius * lagoon.offset;
+  const lx = dx * dist;
+  const lz = dz * dist;
+  const mouth = params.radius * 1.5;
+  const shoreNoise = createNoise2D(deriveSeed(seed, 13));
+  // Not a circle: stretched along the coast, with a wobbly shoreline.
+  const along = { x: -dz, z: dx };
+  for (let iz = 0; iz < res; iz++) {
+    const z = origin + iz * cellSize;
+    for (let ix = 0; ix < res; ix++) {
+      const x = origin + ix * cellSize;
+      const i = iz * res + ix;
+      // Basin: flat-ish floor, sandy shelf, banks at a walkable grade beyond the rim.
+      const rx = x - lx;
+      const rz = z - lz;
+      const a = rx * along.x + rz * along.z;
+      const b = rx * dx + rz * dz;
+      const d = Math.hypot(a / 1.35, b) * (1 + fbm(shoreNoise, x / 26, z / 26, 3) * 0.32);
+      const basin =
+        -lagoon.depth + (lagoon.depth + 0.6) * smoothstep(lagoon.radius * 0.35, lagoon.radius, d) + Math.max(0, d - lagoon.radius) * 0.35;
+      // Channel: from the basin straight out to sea along the bearing.
+      const t = clamp(((x - lx) * dx + (z - lz) * dz) / (mouth - dist), 0, 1);
+      const cdist = Math.hypot(x - (lx + dx * (mouth - dist) * t), z - (lz + dz * (mouth - dist) * t));
+      const channel = -lagoon.channelDepth + Math.max(0, cdist - lagoon.channelWidth / 2) * 0.4;
+      heights[i] = Math.min(heights[i]!, basin, channel);
+    }
+  }
+  // The trail ends on the landward rim, on the side facing the island's middle:
+  // march inland from the middle until the ground is dry, then a few meters more.
+  const sampler = createGridSampler(heights, res, cellSize, origin);
+  let r = 0;
+  while (r < dist && sampler(lx - dx * r, lz - dz * r) < 0.6) r += 1;
+  const sx = lx - dx * (r + 4);
+  const sz = lz - dz * (r + 4);
+  return {
+    slot: { x: lx, y: sampler(lx, lz), z: lz, radius: lagoon.radius },
+    shore: { x: sx, y: sampler(sx, sz), z: sz },
+  };
+}
+
+/**
+ * A level spot deep in the forest for the canopy labs: gentle ground well
+ * above the beach, away from the summit and the lagoon, where the forest
+ * field is densest.
+ */
+function findCanopySpot(
+  heights: Float32Array,
+  res: number,
+  cellSize: number,
+  origin: number,
+  seed: number,
+  summit: SiteSlot,
+  lagoon: { slot: SiteSlot } | null,
+): { x: number; z: number } | null {
+  const forest = createForestField(seed);
+  const at = createGridSampler(heights, res, cellSize, origin);
+  let best: { x: number; z: number } | null = null;
+  let bestScore = -Infinity;
+  const step = 6;
+  for (let z = origin + 30; z < -origin - 30; z += step) {
+    for (let x = origin + 30; x < -origin - 30; x += step) {
+      const h = at(x, z);
+      if (h < 6 || h > 32) continue;
+      const f = forest(x, z);
+      if (f < FOREST_THRESHOLD + 0.08) continue;
+      // Gentle ground over the whole pad.
+      let rough = 0;
+      for (const [ox, oz] of [[-8, 0], [8, 0], [0, -8], [0, 8]] as const) rough = Math.max(rough, Math.abs(at(x + ox, z + oz) - h));
+      if (rough > 3.5) continue;
+      if (Math.hypot(x - summit.x, z - summit.z) < 70) continue;
+      if (lagoon && Math.hypot(x - lagoon.slot.x, z - lagoon.slot.z) < lagoon.slot.radius + 50) continue;
+      const score = f - rough * 0.03;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { x, z };
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Levels a disc around the highest point (or `at`) to the mean height inside it (cuts
  * the top, fills the shoulders) and eases back into the hillside over `blend`.
  */
 function flattenPad(
@@ -233,9 +526,16 @@ function flattenPad(
   origin: number,
   radius: number,
   blend: number,
+  at?: { x: number; z: number },
 ): SiteSlot {
   let top = 0;
-  for (let i = 1; i < heights.length; i++) if (heights[i]! > heights[top]!) top = i;
+  if (at) {
+    const gx = clamp(Math.round((at.x - origin) / cellSize), 0, res - 1);
+    const gz = clamp(Math.round((at.z - origin) / cellSize), 0, res - 1);
+    top = gz * res + gx;
+  } else {
+    for (let i = 1; i < heights.length; i++) if (heights[i]! > heights[top]!) top = i;
+  }
   const x = origin + (top % res) * cellSize;
   const z = origin + Math.floor(top / res) * cellSize;
 
@@ -263,7 +563,15 @@ function flattenPad(
   return { x, y, z, radius };
 }
 
-/** Noise-based island shape: beach ring, rolling hills, one ridged peak. */
+/**
+ * The beach ring, in normalized coast distance (1 ≈ the nominal coastline):
+ * the sea meets the sand at `waterline`, the sand rises to `top` meters by
+ * `back` (about 45 m inland on a 230 m island), and the land is at full
+ * height by `landFull`.
+ */
+const BEACH = { waterline: 0.95, back: 0.76, top: 2, landFull: 0.55 } as const;
+
+/** Noise-based island shape: wide beach ring, rolling hills, one ridged peak. */
 function islandShape(
   seed: number,
   params: IslandParams,
@@ -290,7 +598,6 @@ function islandShape(
       const x = origin + ix * cellSize;
       const warp = fbm(coastNoise, x / 140, z / 140, 3) * params.coastWarp;
       const rn = (Math.hypot(x, z) / radius) * (1 + warp);
-      const land = smoothstep(1.05, 0.7, rn);
       const inland = smoothstep(0.95, 0.35, rn);
       // Domain warp so hills and ridges don't line up on the noise lattice.
       const wx = x + fbm(warpNoise, x / 120, z / 120, 2) * 30;
@@ -305,7 +612,11 @@ function islandShape(
         params.baseHeight +
         hills * params.hillHeight * inland +
         params.peakHeight * peak * (0.75 + 0.25 * ridged * ridged);
-      heights[iz * res + ix] = lerp(-params.seabedDepth, landHeight, land);
+      // The seabed shelves up to the waterline, then a wide sand beach rises
+      // gently to its back edge, then the land climbs away from it.
+      const beach = BEACH.top * smoothstep(BEACH.waterline, BEACH.back, rn);
+      const coastY = lerp(-params.seabedDepth, beach, smoothstep(BEACH.waterline + 0.12, BEACH.waterline, rn));
+      heights[iz * res + ix] = lerp(coastY, landHeight, smoothstep(BEACH.back + 0.04, BEACH.landFull, rn));
     }
   }
   return heights;
@@ -345,10 +656,10 @@ export interface SpawnPoint extends Vec3 {
  * Phase 4 replaces this with per-player spawn slots.
  */
 export function findSpawnPoint(terrain: Terrain, seed: number): SpawnPoint {
-  const starts = terrain.trails.trails.filter((t) => t.kind !== 'peak');
+  const starts = terrain.trails.trails.filter((t) => t.kind === 'main' || t.kind === 'trailhead');
   if (starts.length === 0) {
-    const y = terrain.heightAt(0, 0);
-    return { x: 0, y, z: 0, yaw: 0 };
+    const { x, z } = terrain.center;
+    return { x, y: terrain.heightAt(x, z), z, yaw: 0 };
   }
   const trail = createRng(deriveSeed(seed, 5)).pick(starts);
   const start = trail.points[0]!;

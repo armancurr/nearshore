@@ -1,68 +1,144 @@
 import * as THREE from 'three';
 import { content } from '@nearshore/content';
 import { MATCH_DURATION_MS } from '@nearshore/shared';
-import { findSpawnPoint, formatClock, generateIsland, PLAYER_MOVEMENT, remainingFaults, skyStateAt, type MatchOutcome } from '@nearshore/sim';
+import {
+  createMatchWorld,
+  ESCAPES_PER_MATCH,
+  WORLD_FEATURES,
+  type WorldFeatures,
+  CRATE_OPENER,
+  PLACE_KINDS,
+  distributeLoot,
+  guaranteedLoot,
+  rollFaults,
+  nearshoreAt,
+  nearshoreOrbit,
+  formatClock,
+  generateArchipelago,
+  CHARACTER_STEP,
+  PLAYER_MOVEMENT,
+  remainingFaults,
+  SEA_LEVEL,
+  skyStateAt,
+  boatSpeedScale,
+  lightningBetween,
+  lightningHolds,
+  swellScale,
+  weatherAt,
+  weatherForecast,
+  weatherName,
+  type Forecast,
+  type WeatherState,
+  spawnFor,
+  type MatchOutcome,
+} from '@nearshore/sim';
 import { InputManager } from './input/input.ts';
-import { createPhysics } from './physics/physics.ts';
 import { PlayerController } from './player/controller.ts';
+import { INTERPOLATION_DELAY_MS, joinMatch, type NetGame } from './net/net-game.ts';
+import { matchSocketUrl } from './net/session.ts';
+import { createAvatars } from './world/avatars.ts';
 import type { Hud } from './hud/hud.ts';
 import { palette } from './theme/palette.ts';
 import { createSky } from './world/sky.ts';
 import { createTerrainMesh, loadTerrainTextures } from './world/terrain.ts';
-import { createGrassModels } from './world/grass.ts';
-import { buildVegetation, loadNatureModels, ROCKS_URL } from './world/vegetation.ts';
+import { createGrassField } from './world/grass-field.ts';
+import { createGroundAtlas } from './world/ground-atlas.ts';
+import { buildVegetation, loadNatureModels, PLANTS_URL, ROCKS_URL, TREES_URL } from './world/vegetation.ts';
 import { createWater } from './world/water.ts';
+import { createPiers, loadMarinaModels } from './world/marina.ts';
+import { createVehicles, VEHICLE_KINDS, type Vehicle } from './world/vehicles.ts';
+import { warmUp } from './warmup.ts';
+import type { Interactable } from './player/interact.ts';
 import { loadItemModels, renderItemIcons } from './world/props.ts';
 import { createWorldItemsView } from './world/world-items.ts';
 import { createViewmodel } from './player/viewmodel.ts';
 import { createScavenging } from './player/scavenge.ts';
 import { createInteraction } from './player/interact.ts';
-import { buildSummitStation } from './world/station.ts';
-import { createEscape } from './escape/escape.ts';
-import { createLaunchView } from './escape/launch-view.ts';
+import { createEscapes } from './escape/escapes.ts';
+import { createMap } from './hud/map.ts';
+import { createNearshoreShip } from './world/nearshore-ship.ts';
+import { createPlaces } from './world/places.ts';
+import { createScanMaterials, createShore } from './world/scans.ts';
+import { createWeatherView } from './world/weather.ts';
 
-/** Fixed physics step (the render loop interpolates between steps). */
-const STEP = 1 / 60;
+/** Fixed movement step (the render loop interpolates between steps); one input each. */
+const STEP = CHARACTER_STEP;
 const MAX_FRAME = 0.1;
 /** How long to watch the rocket climb before the win screen, seconds. */
 const LIFTOFF_WATCH = 7;
+/** Then the docking shot at the Nearshore, before the end screen. */
+const DOCK_WATCH = 6.5;
 /** Debug time scales, cycled with [ and ]. */
 const TIME_SCALES = [1, 5, 20, 60] as const;
+/** Chase camera while driving: pitch limits (distance and height are per vehicle, world/vehicles.ts). */
+const CHASE = { minPitch: -0.85, maxPitch: 0.2 } as const;
+/** Seconds without mouse/stick look before the chase camera swings back behind the vehicle. */
+const CHASE_RECENTER_DELAY = 1.2;
 
 export interface GameOptions {
   seed: number;
   /** Match minute to start at (debug: jump straight to dusk or night). */
   startMinute: number;
+  /** Join this named match on the server instead of playing solo (dev, until matchmaking). */
+  match: string | null;
+  /** Display name online. */
+  name: string;
+  serverUrl: string;
+  /** Dev: which escapes to place (`?escapes=radio_mast,silo` or `all`), instead of the seeded pick. Solo only. */
+  escapes: readonly string[] | 'all' | null;
 }
 
-/** Reads `?seed=` and `?t=` (start minute) from the URL. */
-export function optionsFromUrl(search = window.location.search): GameOptions {
+/** Reads `?seed=`, `?t=` (start minute), `?match=`, `?name=` and `?escapes=` from the URL. */
+export function optionsFromUrl(serverUrl: string, search = window.location.search): GameOptions {
   const params = new URLSearchParams(search);
   const seed = Number.parseInt(params.get('seed') ?? '', 10);
   const minute = Number.parseFloat(params.get('t') ?? '');
+  const match = params.get('match');
   return {
     seed: Number.isFinite(seed) ? seed >>> 0 : 1,
     startMinute: Number.isFinite(minute) ? Math.min(30, Math.max(0, minute)) : 0,
+    match: match && /^[\w-]{1,64}$/.test(match) ? match : null,
+    name: params.get('name')?.slice(0, 24) || 'Stranger',
+    serverUrl,
+    escapes: params.get('escapes') === 'all' ? 'all' : (params.get('escapes')?.split(',').filter(Boolean) ?? null),
   };
 }
 
 /** URL for another match: a new island, or the same seed again. */
 function matchUrl(seed: number): string {
   const url = new URL(window.location.href);
+  url.searchParams.delete('match');
   url.searchParams.set('seed', String(seed));
   url.searchParams.delete('t');
   return url.toString();
 }
 
 /**
- * Solo match (Phase 3): one island, a first-person controller, the 30-minute
- * clock driving day and night, scavenging, and the Summit Space Station to
- * repair and launch. Escape before 30:00 to win.
+ * A match: one island, a first-person controller, the 30-minute clock driving
+ * day and night, scavenging, and the Summit Space Station to repair and
+ * launch. Escape before 30:00 to win. Solo by default; with `?match=` the
+ * server owns movement and the clock (Phase 4), while items and the escape
+ * are still local to each player for now.
  */
 export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: GameOptions) {
-  hud.setLoading('Generating island…');
-  const terrain = generateIsland(options.seed);
-  const spawn = findSpawnPoint(terrain, options.seed);
+  let net: NetGame | null = null;
+  if (options.match) {
+    hud.setLoading(`Joining match “${options.match}”…`);
+    net = await joinMatch(matchSocketUrl(options.serverUrl, options.match), options.name, (text, warn) => hud.setNet(text, warn));
+  }
+  const seed = net ? net.first.seed : options.seed;
+
+  hud.setLoading('Generating islands…');
+  const archipelago = generateArchipelago(seed);
+  const forced = net ? null : options.escapes;
+  const escapeRules = forced === null || forced === 'all' ? content.escapes : content.escapes.filter((e) => forced.includes(e.id));
+  // `?escapes=` brings escapes back for a play-test even while they're switched off.
+  const features: WorldFeatures = forced === null ? WORLD_FEATURES : { ...WORLD_FEATURES, escapes: true };
+  const world = forced === null
+    ? createMatchWorld(archipelago, content.vegetationSets, content.escapes, ESCAPES_PER_MATCH, features)
+    : createMatchWorld(archipelago, content.vegetationSets, escapeRules, escapeRules.length, features);
+  const mainIsland = archipelago.islands[0]!.terrain;
+  const spawn = spawnFor(world.spawns, seed, net?.seat ?? 0);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -76,63 +152,103 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1500);
 
   const sky = createSky(scene, palette);
-  const water = createWater(terrain, palette);
+  const orbit = nearshoreOrbit(archipelago);
+  const ship = features.nearshore ? createNearshoreShip(scene, palette) : null;
+  // Weather (Phase 9): the seeded forecast, and the rain and lightning drawn from it.
+  const seededForecast = weatherForecast(seed);
+  /** The forecast in play: the seeded one, or a fixed sky set from the dev console. */
+  let forecast: Forecast = seededForecast;
+  const weatherView = createWeatherView(scene, palette, (x, z) => archipelago.heightAt(x, z));
+  let lastWeatherMs = 0;
+  const groundAtlas = createGroundAtlas(archipelago, world.clearings);
+  const water = createWater(groundAtlas, palette);
   scene.add(water.mesh);
+  const grass = createGrassField(groundAtlas, palette);
+  scene.add(grass.group);
 
   hud.setLoading('Loading terrain and vegetation…');
-  const [terrainTextures, natureModels, rockModels, itemModels] = await Promise.all([
+  const [terrainTextures, plantModels, rockModels, treeModels, itemModels, marinaModels] = await Promise.all([
     loadTerrainTextures(renderer),
-    loadNatureModels(),
+    loadNatureModels(PLANTS_URL),
     loadNatureModels(ROCKS_URL),
+    loadNatureModels(TREES_URL),
     loadItemModels(content.items, palette),
+    loadMarinaModels(),
   ]);
-  scene.add(createTerrainMesh(terrain, terrainTextures, palette));
+  for (const island of archipelago.islands) scene.add(createTerrainMesh(island.terrain, terrainTextures, palette));
 
-  const set = content.vegetationSets.find((s) => s.id === 'jungle');
-  if (!set) throw new Error('vegetation set "jungle" missing from content');
-  const models = new Map([...natureModels, ...rockModels, ...createGrassModels(palette)]);
-  const summit = terrain.sites.summit;
-  const vegetation = buildVegetation(terrain, set, models, palette, {
-    clearings: [
-      { x: spawn.x, z: spawn.z, radius: 3 },
-      { x: summit.x, z: summit.z, radius: summit.radius + 3 },
-    ],
+  const models = new Map([...plantModels, ...rockModels, ...treeModels]);
+  const vegetation = archipelago.islands.map((island) => {
+    const set = content.vegetationSets.find((s) => s.id === island.vegetation);
+    if (!set) throw new Error(`vegetation set "${island.vegetation}" missing from content`);
+    const v = buildVegetation(island.terrain, set, models, palette, { clearings: world.clearings });
+    scene.add(v.group);
+    return v;
   });
-  scene.add(vegetation.group);
+  const plantCount = vegetation.reduce((n, v) => n + v.instanceCount, 0);
+  scene.add(createPiers(world.marinas, marinaModels));
+  const scans = createScanMaterials(palette);
+  const placesView = createPlaces(world.places, palette, itemModels, rockModels, scans);
+  scene.add(createShore(world.shore, rockModels, scans));
+  scene.add(placesView.group);
+  const vehicles = createVehicles(world.marinas, marinaModels, archipelago, palette, features);
+  scene.add(vehicles.group);
+  const avatars = createAvatars(palette);
+  scene.add(avatars.group);
 
   const icons = renderItemIcons(itemModels, content.items, palette);
-  const worldItems = createWorldItemsView(terrain, itemModels);
+  const worldItems = createWorldItemsView(archipelago, itemModels);
   scene.add(worldItems.group);
-  const station = buildSummitStation(terrain, palette, itemModels);
-  scene.add(station.group);
-  const escapeDef = content.escapes.find((e) => e.id === 'summit_space_station');
-  if (!escapeDef) throw new Error('escape "summit_space_station" missing from content');
   const viewmodel = createViewmodel(itemModels);
+  // Loot (§Phase 8): what this match's escapes need is always out there somewhere, the rest is rolled per spot.
+  const repairs = world.sites.flatMap((site) => {
+    const def = content.escapes.find((e) => e.id === site.escape);
+    if (!def) return [];
+    const picked = new Set(rollFaults(def, seed));
+    return def.faults.filter((f) => picked.has(f.id)).map((f) => f.repair);
+  });
+  const lootSpots = world.places.flatMap((p) => p.loot);
+  const tools = new Set([CRATE_OPENER, ...repairs.flatMap((r) => (r.tool ? [r.tool] : []))]);
+  const lootContents = distributeLoot(lootSpots, content.lootTables, guaranteedLoot(repairs), seed, tools);
   const scavenging = createScavenging({
-    terrain,
+    spots: lootSpots,
+    contents: lootContents,
+    ground: archipelago,
     items: content.items,
     view: worldItems,
     viewmodel,
     hud,
     icons,
   });
-  const escape = createEscape({
-    def: escapeDef,
+  const escapes = createEscapes({
+    layouts: world.sites,
+    defs: content.escapes,
     items: content.items,
-    site: station,
     hud,
     icons,
     inventory: { get: () => scavenging.inventory, set: (inv) => scavenging.setInventory(inv) },
-    matchSeed: options.seed,
-    padRadius: summit.radius,
+    matchSeed: seed,
+    scene,
+    palette,
+    props: itemModels,
+    ground: archipelago,
+    islandName: (i) => archipelago.islands[i]?.name ?? 'an island',
+    held: (ms) => lightningHolds(forecast, ms),
   });
-  const launchView = createLaunchView(scene, station, terrain, palette);
   const interaction = createInteraction(hud);
+  const map = createMap(archipelago, palette);
+  map.setMarkers([
+    ...escapes.markers(),
+    ...world.marinas.map(({ layout }) => ({ x: layout.end.x, z: layout.end.z, label: 'Pier', kind: 'marina' as const })),
+  ]);
 
-  hud.setLoading('Starting physics…');
-  const physics = await createPhysics(terrain, [...vegetation.solids, ...station.solids], station.boxes);
-  // Spawn on a beach trailhead, facing up the trail.
-  const player = new PlayerController(physics, spawn, spawn.yaw);
+  // Spawn on a beach trailhead, facing up the trail (online: wherever the server has us).
+  const player = new PlayerController(world.collision, spawn, spawn.yaw);
+  const resume = net?.spawnState();
+  if (resume) {
+    player.reconcile(resume.state, []);
+    player.yaw = resume.yaw;
+  }
 
   const input = new InputManager(canvas);
   /** Set once the match is decided; the loop keeps rendering the world behind the result screen. */
@@ -156,29 +272,37 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   window.addEventListener('resize', resize);
   resize();
 
-  let elapsedMs = options.startMinute * 60_000;
+  /** Match clock: local solo; online it's the server's (§7.4 clock sync). */
+  const serverElapsed = () => (net ? Math.min(Math.max(net.session.serverNow() - net.first.startedAt, 0), MATCH_DURATION_MS) : 0);
+  let elapsedMs = net ? serverElapsed() : options.startMinute * 60_000;
 
   if (import.meta.env.DEV) {
     // Dev console helpers: nearshore.teleport(x, z), nearshore.setMinute(12), …
     Object.assign(window, {
       nearshore: {
-        terrain,
+        archipelago,
+        terrain: mainIsland,
         player,
         scene,
+        renderer,
+        /** The view camera (nearshore.camera() is the dev camera helper). */
+        view: camera,
         teleport: (x: number, z: number, yaw = player.yaw, pitch = 0) => {
-          player.teleport({ x, y: terrain.heightAt(x, z), z });
+          player.teleport({ x, y: Math.max(archipelago.heightAt(x, z), 0), z });
           player.yaw = yaw;
           player.pitch = pitch;
         },
+        /** Solo only: online the clock is the server's. */
         setMinute: (minute: number) => {
-          elapsedMs = minute * 60_000;
+          if (!net) elapsedMs = minute * 60_000;
         },
+        net,
         /** Put an item in the inventory, e.g. nearshore.give('fuel_can'). */
         give: (item: string) => scavenging.give(item),
         items: () => [...scavenging.worldItems()],
-        escape: () => escape.state,
+        escape: () => escapes.entries.map((e) => e.escape.state),
         /** Inspect and fix every fault (then board at the lift gate). */
-        fixAll: () => escape.fixAll(),
+        fixAll: () => escapes.fixAll(),
         /** Turn the view toward a world point, e.g. nearshore.lookAt(nearshore.spots().console). */
         lookAt: ({ x, y, z }: { x: number; y: number; z: number }) => {
           const dx = x - camera.position.x;
@@ -187,10 +311,126 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           player.pitch = Math.atan2(y - camera.position.y, Math.hypot(dx, dz));
         },
         /** Repair/boarding spots of the station, in world space. */
-        spots: () => Object.fromEntries(station.spots),
-        /** Teleport to the summit station's pad. */
-        toStation: () => {
-          player.teleport({ x: summit.x, y: summit.y, z: summit.z });
+        spots: (index = 0) => Object.fromEntries(escapes.entries[index]?.site.spots ?? []),
+        /** Island names and middles; nearshore.toIsland(2) lands on island 2's first trailhead. */
+        islands: () => archipelago.islands.map((i) => ({ name: i.name, ...i.terrain.center, sites: i.terrain.sites })),
+        toIsland: (index: number) => {
+          const t = archipelago.islands[index]?.terrain;
+          const head = t?.trails.trailheads[0];
+          if (head) player.teleport({ x: head.x, y: t.heightAt(head.x, head.z), z: head.z });
+        },
+        /** Park the camera at `from` looking at `to` ({x,y,z}); nearshore.camera() returns to the player. */
+        camera: (from?: { x: number; y: number; z: number }, to?: { x: number; y: number; z: number }) => {
+          devCamera = from && to ? { from: new THREE.Vector3(from.x, from.y, from.z), to: new THREE.Vector3(to.x, to.y, to.z) } : null;
+        },
+        /** Stand on island `index`'s pier, next to its moored boat. */
+        toMarina: (index = 0) => {
+          const m = world.marinas.find((w) => w.island === index) ?? world.marinas[0];
+          if (!m) return;
+          const { end, dirX, dirZ } = m.layout;
+          player.teleport({ x: end.x - dirX * 4, y: end.y, z: end.z - dirZ * 4 });
+          // Face the moored boat.
+          const boat = vehicles.list.find((v) => v.island === m.island && v.kind !== 'bike')?.state ?? { x: end.x + dirX * 4, z: end.z + dirZ * 4 };
+          const dx = boat.x - (end.x - dirX * 4);
+          const dz = boat.z - (end.z - dirZ * 4);
+          player.yaw = Math.atan2(-dx, -dz);
+          player.pitch = Math.atan2(SEA_LEVEL + 1.2 - (end.y + PLAYER_MOVEMENT.eyeHeight), Math.hypot(dx, dz));
+        },
+        /** Board vehicle `index` from anywhere (dev; boats come first, nearshore.vehicles() lists them). */
+        board: (index = 0) => board(index),
+        /** Every vehicle: kind, island, where it is. */
+        vehicles: () => vehicles.list.map((v) => ({ i: v.index, kind: v.kind, island: v.island, x: v.state.x, z: v.state.z })),
+        /** Stand next to vehicle `index`, facing it. */
+        toVehicle: (index = 0) => {
+          const v = vehicles.list[index];
+          if (!v) return;
+          leaveVehicle();
+          // Where its driver would step off: on the pier, the beach, or in the water beside it.
+          const at = vehicles.leave(world.collision, v);
+          player.teleport(at);
+          const dx = v.state.x - at.x;
+          const dz = v.state.z - at.z;
+          player.yaw = Math.atan2(-dx, -dz);
+          // Look at its seat.
+          player.pitch = Math.atan2(v.object.position.y + 0.7 - (at.y + PLAYER_MOVEMENT.eyeHeight), Math.hypot(dx, dz));
+        },
+        /** This match's escapes: where they are. */
+        sites: () => escapes.entries.map((e) => ({ escape: e.def.id, island: e.island, ...e.site.center })),
+        /** Teleport to escape site `index` (nearshore.sites() lists them), by default on its trail side; `at` is local. */
+        toStation: (index = 0, at = { x: 0, y: 0.1, z: 6 }, yaw?: number) => {
+          const layout = escapes.entries[index]?.layout;
+          if (!layout) return;
+          player.teleport(layout.toWorld(at));
+          if (yaw !== undefined) {
+            player.yaw = layout.yaw + yaw;
+            player.pitch = 0;
+          }
+        },
+        /** Huts, outposts and bunkers: where they are and what their crates and shelves hold. */
+        places: () =>
+          world.places.map((p) => ({ id: p.id, kind: p.kind, island: p.island, ...p.center, loot: p.loot.map((s) => `${s.kind}:${(lootContents.get(s.id) ?? []).join(',')}`) })),
+        /** Stand at place `index`'s door, facing in (or at local `at`). */
+        toPlace: (index = 0, at?: { x: number; y: number; z: number }) => {
+          const p = world.places[index];
+          if (!p) return;
+          const w = p.toWorld(at ?? { x: PLACE_KINDS[p.kind].door, y: 0, z: PLACE_KINDS[p.kind].half[1] + 3 });
+          player.teleport({ x: w.x, y: Math.max(w.y, archipelago.heightAt(w.x, w.z)) + 0.1, z: w.z });
+          player.yaw = p.yaw;
+          player.pitch = -0.1;
+        },
+        /** The weather now, and the whole forecast (match minute → state). */
+        weather: () => ({ now: weatherAt(forecast, elapsedMs), name: weatherName(weatherAt(forecast, elapsedMs)), forecast: forecast.keys.map((k) => ({ minute: k.ms / 60_000, ...k.state })) }),
+        /** Dev: hold the weather at fixed values (any of cloud, rain, fog, storm, 0..1); no argument goes back to the forecast. */
+        setWeather: (w?: Partial<WeatherState>) => {
+          if (!w) {
+            forecast = seededForecast;
+            return;
+          }
+          const state = { ...weatherAt(forecast, elapsedMs), ...w };
+          forecast = { seed, keys: [{ ms: 0, state }, { ms: MATCH_DURATION_MS, state }] };
+        },
+        /** How bright the current lightning flash is (0..1). */
+        flash: () => weatherView.flash,
+        /** Lagoon rocks and driftwood (world positions). */
+        shore: () => world.shore.map((p) => ({ model: p.model, look: p.look, x: p.x, y: p.y, z: p.z })),
+        /** Stand by loot spot `spot` of place `index`, looking at it. */
+        toLoot: (index = 0, spot = 0) => {
+          const p = world.places[index];
+          const s = p?.loot[spot];
+          if (!p || !s) return;
+          const door = p.toWorld({ x: PLACE_KINDS[p.kind].door, y: 0, z: 0 });
+          const d = Math.hypot(door.x - s.x, door.z - s.z) || 1;
+          const x = s.x + ((door.x - s.x) / d) * 1.3;
+          const z = s.z + ((door.z - s.z) / d) * 1.3;
+          player.teleport({ x, y: p.center.y + 0.1, z });
+          player.yaw = Math.atan2(-(s.x - x), -(s.z - z));
+          player.pitch = Math.atan2(s.y - (p.center.y + PLAYER_MOVEMENT.eyeHeight), 1.3);
+        },
+        /** Park the camera on place `index`, from local `from` looking at its middle. */
+        viewPlace: (index = 0, from = { x: 10, y: 6, z: 12 }, at = { x: 0, y: 1.5, z: 0 }) => {
+          const p = world.places[index];
+          if (!p) return;
+          const a = p.toWorld(from);
+          const b = p.toWorld(at);
+          devCamera = { from: new THREE.Vector3(a.x, a.y, a.z), to: new THREE.Vector3(b.x, b.y, b.z) };
+        },
+        /** Where the Nearshore is now. */
+        ship: () => nearshoreAt(orbit, elapsedMs),
+        /** Dev: fix site `index` and start its launch, standing at the launch spot. */
+        launch: (index = 0) => {
+          const entry = escapes.entries[index];
+          if (!entry) return;
+          const at = entry.site.spots.get(entry.def.launch.spot)!;
+          player.teleport({ x: at.x, y: at.y + 0.5, z: at.z });
+          entry.escape.launchNow();
+        },
+        /** Park the camera on site `index`, from local (x, y, z) looking at its center (dev screenshots). */
+        viewSite: (index = 0, from = { x: 14, y: 9, z: 16 }, at = { x: 0, y: 2, z: 0 }) => {
+          const layout = escapes.entries[index]?.layout;
+          if (!layout) return;
+          const a = layout.toWorld(from);
+          const b = layout.toWorld(at);
+          devCamera = { from: new THREE.Vector3(a.x, a.y, a.z), to: new THREE.Vector3(b.x, b.y, b.z) };
         },
       },
     });
@@ -204,22 +444,74 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const zero = { x: 0, y: 0 };
   /** Real seconds since liftoff, for the climb before the win screen. */
   let sinceLiftoff = 0;
+  /** Dev: a fixed camera (nearshore.camera(from, to)); null follows the player. */
+  let devCamera: { from: THREE.Vector3; to: THREE.Vector3 } | null = null;
 
-  const finish = (outcome: MatchOutcome) => {
+  /** The vehicle being driven, or null on foot. */
+  let driving: Vehicle | null = null;
+  let lookIdle = 0;
+  const chaseTarget = new THREE.Vector3();
+  function board(index: number) {
+    const v = vehicles.list[index];
+    if (!v || net) return;
+    driving = v;
+    player.yaw = v.state.yaw;
+    player.pitch = -0.28;
+    lookIdle = 0;
+  }
+  function leaveVehicle() {
+    if (driving === null) return;
+    const spot = vehicles.leave(world.collision, driving);
+    player.teleport(spot);
+    player.yaw = driving.state.yaw;
+    player.pitch = 0;
+    driving = null;
+  }
+  /** Aim points along every vehicle: E to board from the pier, the beach or the water. */
+  const vehicleTargets: Interactable[] = vehicles.list.flatMap((v) => {
+    const length = vehicles.length(v);
+    const kind = VEHICLE_KINDS[v.kind];
+    const height = v.kind === 'boat' ? 1.2 : 0.7;
+    return [-0.4, -0.2, 0, 0.2, 0.4].map(
+      (f): Interactable => ({
+        get x() {
+          return v.object.position.x - Math.sin(v.state.yaw) * f * length;
+        },
+        get y() {
+          return v.object.position.y + height;
+        },
+        get z() {
+          return v.object.position.z - Math.cos(v.state.yaw) * f * length;
+        },
+        aimHeight: 0,
+        range: kind.reach,
+        prompt: () => (net ? { text: 'Vehicles are solo-only for now', blocked: true } : { text: kind.board }),
+        interact: () => {
+          board(v.index);
+          return true;
+        },
+      }),
+    );
+  });
+
+
+  const finish = (outcome: MatchOutcome, entry: (typeof escapes.entries)[number] | null) => {
     ended = outcome;
     input.release();
-    const faults = escape.state.faults.length;
-    const fixed = faults - remainingFaults(escape.state);
-    const seedStat = { label: 'Island', value: `seed ${options.seed}` };
+    const state = entry?.escape.state;
+    const faults = state?.faults.length ?? 0;
+    const fixed = state ? faults - remainingFaults(state) : 0;
+    const escapeName = entry?.def.name ?? 'none';
+    const seedStat = { label: 'Island', value: `seed ${seed}` };
     const again = () => window.location.assign(matchUrl(Math.floor(Math.random() * 2 ** 31)));
-    const retry = () => window.location.assign(matchUrl(options.seed));
+    const retry = () => window.location.assign(net ? window.location.href : matchUrl(seed));
     if (outcome.kind === 'escaped') {
       hud.showResult({
         outcome: 'escaped',
         title: 'ESCAPED',
         text: `One seat off the globe, and it was yours. ${formatClock(MATCH_DURATION_MS - outcome.atMs)} before the world ended.`,
         stats: [
-          { label: 'Escape', value: escapeDef.name },
+          { label: 'Escape', value: escapeName },
           { label: 'Time to escape', value: formatClock(outcome.atMs) },
           { label: 'Faults repaired', value: `${fixed} / ${faults}` },
           seedStat,
@@ -233,8 +525,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         title: 'THE WORLD ENDED',
         text: 'You were still on the globe at 30:00.',
         stats: [
-          { label: 'Escape', value: escapeDef.name },
-          { label: 'Faults repaired', value: escape.state.inspected ? `${fixed} / ${faults}` : 'never inspected' },
+          { label: 'Nearest escape', value: escapeName },
+          { label: 'Faults repaired', value: state?.inspected ? `${fixed} / ${faults}` : 'never inspected' },
           seedStat,
         ],
         onAgain: again,
@@ -243,6 +535,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     }
   };
 
+  await warmUp(renderer, scene, camera, vehicles.riders);
+  last = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min((now - last) / 1000, MAX_FRAME);
@@ -253,13 +547,19 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     input.poll();
     if (input.pressed('pause')) input.release();
     if (input.pressed('debugOverlay')) hud.toggleDebug();
-    if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
-    if (input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
+    if (input.pressed('map') && !ended) map.setOpen(!map.open);
+    if (net) timeScaleIndex = 0;
+    else if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
+    if (!net && input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
 
-    // Aboard the rocket: the player stops, the camera goes to the pad.
-    const toLiftoffMs = escape.launchRemaining(elapsedMs);
-    const aboard = toLiftoffMs !== null;
-    if (aboard && !launchView.active) {
+    const weather = weatherAt(forecast, elapsedMs);
+    // Aboard: the player stops, the camera goes to the launch (a `hold` launch only for the pickup).
+    const launch = escapes.launching(elapsedMs);
+    const toLiftoffMs = launch?.remainingMs ?? null;
+    const aboard = launch?.aboard ?? false;
+    const launchView = aboard ? launch?.entry.launchView : undefined;
+    if (launchView && !launchView.active) {
+      if (driving !== null) leaveVehicle();
       launchView.begin();
       timeScaleIndex = 0;
     }
@@ -268,70 +568,144 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const look = input.consumeLook(dt);
     if (!aboard) {
       player.addLook(look.yaw, look.pitch);
+      // Online: correct the prediction from the newest server state first.
+      net?.reconcile(player);
       accumulator += dt;
       while (accumulator >= STEP) {
-        player.fixedStep(STEP, {
-          move: input.active && !ended ? input.move() : zero,
-          sprint: input.held('sprint'),
-          jump: input.consume('jump'),
-        });
+        const move = input.active && !ended ? input.move() : zero;
+        if (driving === null) {
+          const used = player.fixedStep({ move, sprint: input.held('sprint'), jump: input.consume('jump') });
+          net?.recordInput(used, player.pitch);
+        }
+        vehicles.step(world.collision, driving, { throttle: move.y, steer: move.x }, STEP, boatSpeedScale(weather));
         accumulator -= STEP;
       }
-      player.renderPosition(accumulator / STEP, feet);
-      camera.position.set(feet.x, feet.y + PLAYER_MOVEMENT.eyeHeight, feet.z);
-      camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+      vehicles.update(accumulator / STEP, dt, now / 1000, camera.position, driving, swellScale(weather));
+      if (driving === null) {
+        player.renderPosition(accumulator / STEP, dt, feet);
+        camera.position.set(feet.x, feet.y + PLAYER_MOVEMENT.eyeHeight, feet.z);
+        camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+      } else {
+        // Chase camera: orbit with the mouse, swing back behind the vehicle when the look is left alone.
+        const vehicle = driving;
+        const chase = VEHICLE_KINDS[vehicle.kind].chase;
+        vehicles.seat(vehicle, feet);
+        lookIdle = Math.abs(look.yaw) + Math.abs(look.pitch) > 1e-4 ? 0 : lookIdle + dt;
+        if (lookIdle > CHASE_RECENTER_DELAY && Math.abs(vehicle.state.speed) > 1.5) {
+          const behind = vehicle.state.yaw + (vehicle.state.speed < 0 ? Math.PI : 0);
+          const diff = Math.atan2(Math.sin(behind - player.yaw), Math.cos(behind - player.yaw));
+          player.yaw += diff * (1 - Math.exp(-1.8 * dt));
+        }
+        const pitch = THREE.MathUtils.clamp(player.pitch, CHASE.minPitch, CHASE.maxPitch);
+        player.pitch = pitch;
+        chaseTarget.copy(vehicle.object.position).y += chase.lookHeight;
+        camera.position.set(
+          chaseTarget.x + Math.sin(player.yaw) * Math.cos(pitch) * chase.distance,
+          chaseTarget.y - Math.sin(pitch) * chase.distance,
+          chaseTarget.z + Math.cos(player.yaw) * Math.cos(pitch) * chase.distance,
+        );
+        camera.position.y = Math.max(
+          camera.position.y,
+          SEA_LEVEL + 0.8,
+          archipelago.heightAt(camera.position.x, camera.position.z) + 1.2,
+        );
+        camera.lookAt(chaseTarget);
+      }
+      if (devCamera) {
+        camera.position.copy(devCamera.from);
+        camera.lookAt(devCamera.to);
+      }
     }
 
     // The match clock stops when it's decided.
-    if (!ended || ended.kind === 'lost') elapsedMs = Math.min(elapsedMs + dt * 1000 * timeScale, MATCH_DURATION_MS);
-    const outcome = escape.outcome(elapsedMs);
+    if (!ended || ended.kind === 'lost') {
+      elapsedMs = net ? serverElapsed() : Math.min(elapsedMs + dt * 1000 * timeScale, MATCH_DURATION_MS);
+    }
+    const { outcome, entry: decided } = escapes.outcome(elapsedMs);
     if (outcome.kind === 'escaped') {
       elapsedMs = outcome.atMs;
       sinceLiftoff += dt;
     }
-    if (!ended && outcome.kind === 'lost') finish(outcome);
-    if (!ended && outcome.kind === 'escaped' && sinceLiftoff >= LIFTOFF_WATCH) finish(outcome);
+    if (!ended && outcome.kind === 'lost') finish(outcome, decided);
+    if (!ended && outcome.kind === 'escaped' && sinceLiftoff >= LIFTOFF_WATCH + DOCK_WATCH) finish(outcome, decided);
+    // The Nearshore keeps flying after the clock stops on an escape.
+    const shipPose = nearshoreAt(orbit, elapsedMs + (outcome.kind === 'escaped' ? sinceLiftoff * 1000 : 0));
 
-    if (aboard) {
+    escapes.animate(elapsedMs, outcome.kind === 'escaped' ? { entry: decided, seconds: sinceLiftoff } : null, dt, now / 1000);
+    if (aboard && launchView) {
       const toLiftoff = outcome.kind === 'escaped' ? -sinceLiftoff : (toLiftoffMs ?? 0) / 1000;
-      launchView.update(dt, toLiftoff, camera, sky.lighting, renderer.domElement.height);
-      hud.setCountdown(toLiftoff > 0 ? `T−${Math.ceil(toLiftoff)}` : sinceLiftoff < 2.5 ? 'LIFTOFF' : null);
+      if (outcome.kind === 'escaped' && sinceLiftoff >= LIFTOFF_WATCH) {
+        const t = sinceLiftoff - LIFTOFF_WATCH;
+        launchView.dock(t, shipPose, camera);
+        hud.setCountdown(t > DOCK_WATCH - 2 ? 'DOCKED' : null);
+      } else {
+        launchView.update(dt, toLiftoff, camera, sky.lighting, renderer.domElement.height);
+        hud.setCountdown(
+          toLiftoff > 0 ? `T−${Math.ceil(toLiftoff)}${launch?.holding ? ' · HOLDING · LIGHTNING' : ''}` : sinceLiftoff < 2.5 ? 'LIFTOFF' : null,
+        );
+      }
     }
+    // Fog and storm cloud hide the Nearshore up at its altitude.
+    ship?.update(shipPose, camera, sky.lighting.skyHorizon, now / 1000, Math.max(weather.fog * 0.9, weather.storm * 0.7, weather.cloud * 0.35));
+    if (ship && map.open) map.setShip(orbit.points, shipPose);
     hud.setCinematic(aboard || ended !== null);
 
+    // Lightning since last frame (none across a jump in the clock).
+    const strikes =
+      elapsedMs > lastWeatherMs && elapsedMs - lastWeatherMs < 2000
+        ? lightningBetween(forecast, lastWeatherMs, elapsedMs, 0, 0, archipelago.bound)
+        : [];
+    lastWeatherMs = elapsedMs;
+    weatherView.update(weather, camera, dt, now / 1000, strikes, placesView.indoors);
+    hud.setWeather(weatherName(weather));
+
     const skyState = skyStateAt(elapsedMs);
-    sky.update(skyState, camera, feet, now / 1000);
-    water.update(camera, sky.lighting, now / 1000);
-    vegetation.update(camera.position, now / 1000);
+    sky.update(skyState, camera, feet, now / 1000, weather, weatherView.flash);
+    water.update(camera, sky.lighting, now / 1000, swellScale(weather));
+    grass.update(now / 1000);
+    placesView.update(feet, dt);
     worldItems.update(camera.position);
+    if (net) avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS));
 
     camera.updateMatrixWorld();
     camera.getWorldDirection(viewDir);
-    escape.beginFrame(elapsedMs);
+    for (const v of vegetation) v.update(camera, now / 1000);
+    escapes.beginFrame(elapsedMs);
     const playing = !aboard && !ended;
-    interaction.update(
-      input,
-      camera.position,
-      viewDir,
-      playing ? [...scavenging.interactables(), ...escape.interactables()] : [],
-      dt * 1000,
-    );
-    if (playing) scavenging.update(input, { feet, yaw: player.yaw });
-    escape.update(input, feet, now / 1000);
+    if (driving !== null && playing) {
+      hud.setPrompt(VEHICLE_KINDS[driving.kind].leave, 'E');
+      if (input.pressed('interact')) leaveVehicle();
+    } else {
+      interaction.update(
+        input,
+        camera.position,
+        viewDir,
+        playing ? [...scavenging.interactables(), ...escapes.interactables(), ...vehicleTargets] : [],
+        dt * 1000,
+      );
+    }
+    if (playing && driving === null) scavenging.update(input, { feet, yaw: player.yaw });
+    escapes.update(input, feet, now / 1000);
     viewmodel.update(dt, camera, sky.lighting, player.speed, player.grounded || player.mode === 'swim');
 
     renderer.render(scene, camera);
-    if (!aboard) viewmodel.render(renderer);
+    if (!aboard && driving === null) viewmodel.render(renderer);
     hud.setClock(elapsedMs, timeScale);
+    map.update(feet.x, feet.z, player.yaw);
 
     if (hud.debugVisible) {
       const info = renderer.info.render;
       hud.setDebug(
         [
           `${fps.toFixed(0)} fps · ${info.calls} calls · ${(info.triangles / 1e6).toFixed(2)}M tris`,
-          `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · ${player.mode}${player.grounded || player.mode === 'swim' ? '' : ' (air)'} · ${player.speed.toFixed(1)} m/s`,
+          driving !== null
+            ? `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · ${driving.kind} ${driving.index} · ${driving.state.speed.toFixed(1)} m/s`
+            : `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · ${player.mode}${player.grounded || player.mode === 'swim' ? '' : ' (air)'} · ${player.speed.toFixed(1)} m/s`,
           `hour ${skyState.hour.toFixed(2)} · daylight ${skyState.daylight.toFixed(2)} · collapse ${skyState.collapse.toFixed(2)}`,
-          `seed ${options.seed} · ${vegetation.instanceCount} plants · ${vegetation.solids.length} solids`,
+          `seed ${seed} · ${archipelago.islandAt(feet.x, feet.z)?.name ?? 'open sea'} · ${plantCount} plants · ${world.collision.shapeCount} solids`,
+          net
+            ? `online seat ${net.seat} · rtt ${net.session.rtt.toFixed(0)} ms · ${net.pendingInputs} unacked · ${avatars.count} others`
+            : 'solo',
           `inventory ${scavenging.inventory.entries.map((e) => e.item).join(', ') || 'empty'}`,
         ].join('\n'),
       );
@@ -340,6 +714,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
   return {
     dispose() {
+      net?.session.close();
       renderer.setAnimationLoop(null);
       window.removeEventListener('resize', resize);
       input.dispose();

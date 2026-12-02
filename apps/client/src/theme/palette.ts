@@ -2,7 +2,7 @@
  * Central palette (§3.1). THE ONLY place colors are defined.
  *
  * Every world color comes from the swatches chosen for the game (2026-12-02):
- * sky, land and flora (4 colors each) and the sea. Colors
+ * sky, land and flora (4 colors each); the sea is mixed from them. Colors
  * below are either a swatch or a `mix()` of two swatches, never a free hex.
  *
  * Photo textures (terrain, rock scans, nature-pack foliage) are not tinted
@@ -30,10 +30,6 @@ export const swatches = {
     slate: '#44444e',
     clay: '#715a5a',
     mist: '#d3dad9',
-  },
-  /** The ocean. */
-  sea: {
-    blush: '#ffd6e0',
   },
   /** Trees, plants, grass, flowers. */
   flora: {
@@ -82,7 +78,7 @@ export interface LightingKey {
   cloudShade: string;
 }
 
-export type LightingKeyName = 'dawn' | 'day' | 'dusk' | 'night' | 'collapse';
+export type LightingKeyName = 'dawn' | 'day' | 'dusk' | 'night' | 'collapse' | 'storm';
 
 /** Which ramp a nature-pack or rock-scan material is recolored with. */
 export type VegetationLook =
@@ -102,6 +98,14 @@ export interface Palette {
   stars: string;
   /** Cloud cover: 0 = clear, 1 = overcast. */
   cloudCover: number;
+  /** Weather (Phase 9): rain streaks, lightning, and the color fog banks fade to. */
+  weather: {
+    rain: string;
+    bolt: string;
+    /** What the sky and hemisphere light jump toward in a lightning flash. */
+    flash: string;
+    fog: string;
+  };
   water: {
     /** Body color of deep water, and of the shallows over sand. */
     deep: string;
@@ -180,8 +184,65 @@ export interface Palette {
     flameCore: string;
     flame: string;
     smoke: string;
+    /** White steam (the pod's launch). */
+    steam: string;
+    /** Weathered timber: boardwalks, the canopy lab, the balloon basket. */
+    wood: string;
+    /** Rusted steel: the wreck, old fittings. */
+    rust: string;
+    /** Painted ship hull. */
+    hullPaint: string;
+    /** Balloon envelope fabric and its stripes. */
+    canvas: string;
+    canvasStripe: string;
+    /** Woven basket. */
+    wicker: string;
+    /** The dark inside of a shaft or hold. */
+    pit: string;
+    /** Steel cable: guy wires, tethers. */
+    cable: string;
+    /** Aviation warning light on top of a mast. */
+    aviation: string;
     /** Gradient maps for site dressing scans (barrels, crates, generator), by model name. */
     decor: Record<string, Ramp>;
+  };
+  /** The Nearshore, the rescue ship in the sky (§2). */
+  nearshore: {
+    hull: string;
+    plating: string;
+    dark: string;
+    accent: string;
+    /** Engine glow, lit windows and the docking bay. */
+    engine: string;
+    windows: string;
+    bay: string;
+    /** Navigation lights: port, starboard, strobe. */
+    port: string;
+    starboard: string;
+    strobe: string;
+  };
+  /** Other players (grey-box capsules until the character art pass): a body color per seat, the visor. */
+  avatars: {
+    bodies: string[];
+    visor: string;
+  };
+  /** The map (M): sea by depth, land by height, trails, markers. */
+  map: {
+    deep: string;
+    shallow: string;
+    sand: string;
+    low: string;
+    high: string;
+    peak: string;
+    trail: string;
+    coast: string;
+    site: string;
+    player: string;
+    /** The Nearshore's route and the ship on it. */
+    route: string;
+    ship: string;
+    label: string;
+    labelShadow: string;
   };
   /** Ending-world accents: ash, embers, cracked-ground glow. */
   ash: string;
@@ -205,15 +266,26 @@ export interface Palette {
   };
 }
 
-const { sky, land, flora, sea } = swatches;
+const { sky, land, flora } = swatches;
+
+/**
+ * The ocean, mixed from the sky it mirrors rather than a blue of its own: a
+ * dark petrol slate with a breath of plum out deep, a muted glacial teal over
+ * the sand, and the sky's own teal on the reflections.
+ */
+const sea = {
+  ink: mix(mix(mix(sky.abyss, sky.dusk, 0.35), sky.glow, 0.12), flora.plum, 0.08),
+  shoal: mix(mix(sky.dusk, sky.glow, 0.55), land.slate, 0.2),
+  sheen: mix(sky.dusk, sky.glow, 0.35),
+};
 
 export const palette: Palette = {
   lighting: {
     dawn: {
       skyTop: sky.night,
       skyHorizon: mix(sky.glow, sky.dusk, 0.3),
-      fogNear: 30,
-      fogFar: 210,
+      fogNear: 60,
+      fogFar: 720,
       light: mix(flora.bone, sky.glow, 0.45),
       lightIntensity: 1.6,
       hemiSky: mix(sky.glow, sky.dusk, 0.5),
@@ -225,8 +297,8 @@ export const palette: Palette = {
     day: {
       skyTop: mix(sky.dusk, sky.night, 0.35),
       skyHorizon: sky.glow,
-      fogNear: 50,
-      fogFar: 270,
+      fogNear: 90,
+      fogFar: 1000,
       light: mix(flora.bone, sky.glow, 0.15),
       lightIntensity: 2.6,
       hemiSky: mix(sky.glow, sky.dusk, 0.3),
@@ -238,8 +310,8 @@ export const palette: Palette = {
     dusk: {
       skyTop: sky.abyss,
       skyHorizon: mix(sky.dusk, sky.glow, 0.45),
-      fogNear: 30,
-      fogFar: 200,
+      fogNear: 45,
+      fogFar: 560,
       light: sky.glow,
       lightIntensity: 1.3,
       hemiSky: sky.dusk,
@@ -251,8 +323,8 @@ export const palette: Palette = {
     night: {
       skyTop: sky.abyss,
       skyHorizon: sky.night,
-      fogNear: 8,
-      fogFar: 120,
+      fogNear: 10,
+      fogFar: 240,
       light: mix(sky.dusk, sky.glow, 0.5),
       lightIntensity: 0.55,
       hemiSky: sky.dusk,
@@ -265,7 +337,7 @@ export const palette: Palette = {
       skyTop: sky.abyss,
       skyHorizon: mix(flora.wine, sky.abyss, 0.3),
       fogNear: 8,
-      fogFar: 110,
+      fogFar: 180,
       light: mix(flora.wine, flora.bone, 0.35),
       lightIntensity: 0.5,
       hemiSky: flora.plum,
@@ -274,30 +346,51 @@ export const palette: Palette = {
       cloudLit: flora.wine,
       cloudShade: sky.abyss,
     },
+    /** Heavy overcast: the day key darkened under storm cloud (blended in by the weather). */
+    storm: {
+      skyTop: mix(sky.dusk, land.slate, 0.5),
+      skyHorizon: mix(sky.dusk, land.mist, 0.3),
+      fogNear: 20,
+      fogFar: 480,
+      light: mix(land.mist, sky.dusk, 0.3),
+      lightIntensity: 0.9,
+      hemiSky: mix(sky.dusk, land.mist, 0.4),
+      hemiGround: land.slate,
+      hemiIntensity: 1.05,
+      cloudLit: mix(land.slate, land.mist, 0.35),
+      cloudShade: mix(sky.night, land.shadow, 0.5),
+    },
+  },
+  weather: {
+    rain: mix(land.mist, sky.glow, 0.25),
+    bolt: flora.bone,
+    flash: mix(flora.bone, sky.glow, 0.35),
+    fog: mix(land.mist, sky.dusk, 0.45),
   },
   sunDisc: flora.bone,
   moonDisc: land.mist,
   stars: mix(flora.bone, sky.glow, 0.25),
   cloudCover: 0.45,
   water: {
-    deep: mix(sea.blush, flora.wine, 0.55),
-    shallow: sea.blush,
-    scatter: sea.blush,
-    reflectionTint: sea.blush,
-    reflectionTintStrength: 0.8,
+    deep: sea.ink,
+    shallow: sea.shoal,
+    scatter: mix(sky.glow, flora.bone, 0.2),
+    reflectionTint: sea.sheen,
+    reflectionTintStrength: 0.5,
     fogAmount: 0.45,
     foam: flora.bone,
     clarity: 0.2,
-    underwater: mix(sea.blush, sky.night, 0.6),
+    underwater: mix(sea.ink, sky.abyss, 0.3),
     underwaterFar: 28,
   },
   terrain: {
     sand: { dark: land.clay, mid: mix(land.clay, land.mist, 0.55), light: land.mist },
-    grass: { dark: land.shadow, mid: land.slate, light: land.clay },
+    // Ground under the grass field: close to the blades' roots, so the sward reads as one.
+    grass: { dark: mix(land.shadow, flora.plum, 0.2), mid: mix(land.slate, flora.plum, 0.22), light: mix(land.clay, flora.wine, 0.15) },
     forest: { dark: land.shadow, mid: land.clay, light: mix(land.clay, land.mist, 0.35) },
     rock: { dark: land.shadow, mid: mix(land.slate, land.clay, 0.4), light: mix(land.slate, land.mist, 0.7) },
     trail: { dark: land.slate, mid: mix(land.clay, land.mist, 0.4), light: land.mist },
-    seabed: mix(land.mist, sea.blush, 0.5),
+    seabed: mix(land.slate, sea.ink, 0.5),
   },
   vegetation: {
     foliage: { dark: flora.plum, mid: flora.wine, light: mix(flora.wine, flora.bone, 0.35) },
@@ -310,11 +403,11 @@ export const palette: Palette = {
     rock: { dark: land.shadow, mid: mix(land.slate, land.mist, 0.25), light: mix(land.slate, land.mist, 0.7) },
   },
   grass: {
-    root: flora.plum,
-    mid: flora.wine,
-    tip: mix(flora.wine, flora.bone, 0.45),
-    dryRoot: mix(flora.char, flora.plum, 0.5),
-    dryTip: mix(flora.bone, flora.wine, 0.2),
+    root: mix(flora.plum, flora.wine, 0.4),
+    mid: mix(flora.wine, flora.bone, 0.2),
+    tip: mix(flora.wine, flora.bone, 0.55),
+    dryRoot: mix(flora.plum, land.clay, 0.5),
+    dryTip: mix(mix(flora.bone, flora.wine, 0.4), land.clay, 0.3),
   },
   items: {
     ramps: {
@@ -352,12 +445,63 @@ export const palette: Palette = {
     flameCore: mix(flora.bone, sky.glow, 0.15),
     flame: mix(flora.wine, flora.bone, 0.45),
     smoke: mix(land.mist, land.slate, 0.25),
+    steam: mix(land.mist, flora.bone, 0.6),
+    wood: mix(land.clay, land.shadow, 0.4),
+    rust: mix(flora.wine, land.clay, 0.6),
+    hullPaint: mix(sky.dusk, land.slate, 0.55),
+    canvas: mix(flora.bone, land.mist, 0.35),
+    canvasStripe: flora.wine,
+    wicker: mix(land.clay, flora.bone, 0.3),
+    pit: mix(flora.char, sky.abyss, 0.5),
+    cable: land.shadow,
+    aviation: mix(flora.wine, flora.bone, 0.15),
     decor: {
       Barrel_01: { dark: flora.char, mid: mix(flora.plum, land.slate, 0.5), light: land.mist },
       portable_generator: { dark: flora.char, mid: mix(sky.dusk, land.slate, 0.4), light: land.mist },
       wooden_crate_02: { dark: land.shadow, mid: land.clay, light: mix(land.clay, land.mist, 0.6) },
       old_military_crate: { dark: land.shadow, mid: mix(land.slate, land.clay, 0.5), light: land.mist },
     },
+  },
+  nearshore: {
+    hull: mix(flora.bone, land.mist, 0.5),
+    plating: mix(land.mist, land.slate, 0.35),
+    dark: mix(land.shadow, sky.night, 0.4),
+    accent: flora.wine,
+    engine: mix(sky.glow, flora.bone, 0.35),
+    windows: mix(flora.bone, sky.glow, 0.25),
+    bay: mix(sky.glow, flora.bone, 0.5),
+    port: mix(flora.wine, flora.bone, 0.2),
+    starboard: sky.glow,
+    strobe: flora.bone,
+  },
+  avatars: {
+    bodies: [
+      sky.glow,
+      flora.wine,
+      land.mist,
+      sky.dusk,
+      land.clay,
+      mix(flora.wine, flora.bone, 0.5),
+      mix(sky.glow, flora.bone, 0.5),
+      flora.plum,
+    ],
+    visor: flora.char,
+  },
+  map: {
+    deep: mix(sea.ink, sky.abyss, 0.4),
+    shallow: mix(sea.shoal, sea.ink, 0.35),
+    sand: mix(land.mist, land.clay, 0.25),
+    low: mix(land.clay, flora.plum, 0.35),
+    high: land.slate,
+    peak: mix(land.mist, land.slate, 0.3),
+    trail: mix(flora.bone, land.clay, 0.25),
+    coast: flora.bone,
+    site: sky.glow,
+    player: flora.bone,
+    route: mix(flora.wine, flora.bone, 0.35),
+    ship: mix(flora.wine, flora.bone, 0.15),
+    label: flora.bone,
+    labelShadow: sky.abyss,
   },
   ash: '#8d8680',
   ember: '#ff6a2b',

@@ -3,9 +3,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { VegetationCategory, VegetationSetDef } from '@nearshore/content';
 import { scatterLayer, type Terrain } from '@nearshore/sim';
-import type { StaticCylinder } from '../physics/physics.ts';
 import type { Palette, VegetationLook } from '../theme/palette.ts';
 import { rampColors, RECOLOR_GLSL, textureStats } from './recolor.ts';
+import { tameGltfMaterials } from './gltf-materials.ts';
 
 /**
  * Instanced vegetation (§6.4): Stylized Nature MegaKit plants, photoscanned
@@ -13,36 +13,59 @@ import { rampColors, RECOLOR_GLSL, textureStats } from './recolor.ts';
  *
  * Every vegetation category gets one shared rendering treatment (§3.1): draw
  * distance with a grow-in fade, shadow range and wind sway. Instances are
- * streamed around the camera: each frame only the ones in range are written
- * to the GPU buffers, so draw calls stay at one per model part.
+ * streamed around the camera: only the ones in range and inside the view
+ * frustum are written to the GPU buffers, so draw calls stay at one per
+ * model part and nothing behind the camera is drawn.
+ *
+ * Trees and boulders are drawn as far as the fog lets you see, with their
+ * lightest model past the last LOD distance, so a far island shows the same
+ * trees you'll walk under (no stand-in shapes that swap out as you get close).
  */
 
 interface Treatment {
   /** Instances further than this are not drawn. */
   drawDistance: number;
+  /** Instances shrink away over this last part of the draw distance, in meters. */
+  fadeBand: number;
   /** Instances within this range cast sun shadows (0 = never). */
   shadowDistance: number;
   /** Sway strength; displacement grows with height above the base. */
   wind: number;
+  /** Models with `<name>_lod1`, `<name>_lod2` variants switch to them beyond these distances. */
+  lods: readonly number[];
 }
 
+/**
+ * The clear-day fog ends at 1000 m (palette.lighting.day.fogFar): trees and
+ * boulders fade out only where the fog has already swallowed them.
+ */
 const TREATMENT: Record<VegetationCategory, Treatment> = {
-  tree: { drawDistance: 240, shadowDistance: 70, wind: 0.0035 },
-  rock: { drawDistance: 240, shadowDistance: 60, wind: 0 },
-  bush: { drawDistance: 110, shadowDistance: 35, wind: 0.02 },
-  ground: { drawDistance: 55, shadowDistance: 0, wind: 0.05 },
-  grass: { drawDistance: 48, shadowDistance: 0, wind: 0.35 },
+  tree: { drawDistance: 1000, fadeBand: 80, shadowDistance: 70, wind: 0.0035, lods: [45, 110] },
+  rock: { drawDistance: 650, fadeBand: 80, shadowDistance: 60, wind: 0, lods: [] },
+  bush: { drawDistance: 130, fadeBand: 30, shadowDistance: 35, wind: 0.02, lods: [18, 50] },
+  ground: { drawDistance: 55, fadeBand: 11, shadowDistance: 0, wind: 0.05, lods: [] },
+  grass: { drawDistance: 48, fadeBand: 10, shadowDistance: 0, wind: 0.35, lods: [] },
 };
 
-/** Re-stream instances after the camera moves this far. */
+/** Re-stream instances after the camera moves this far... */
 const RESTREAM_DISTANCE = 3;
+/** ...or turns this far (radians). */
+const RESTREAM_TURN = THREE.MathUtils.degToRad(7);
+/**
+ * Culling uses a frustum this much wider on every side (radians), so a turn
+ * smaller than RESTREAM_TURN never shows an edge where instances are missing.
+ */
+const CULL_MARGIN = THREE.MathUtils.degToRad(14);
 
 /** Layer 1 is seen by the sun's shadow camera but not by the player camera. */
 const SHADOW_ONLY_LAYER = 1;
 
-export const NATURE_URL = `${import.meta.env.BASE_URL}assets/nature/nature.glb`;
+/** Photoscanned ground plants (tools/assets/build-plants.ts): one root node per variant. */
+export const PLANTS_URL = `${import.meta.env.BASE_URL}assets/plants/plants.glb`;
 /** Photoscanned rocks (tools/assets/build-rocks.ts): same layout, one root node per rock. */
 export const ROCKS_URL = `${import.meta.env.BASE_URL}assets/rocks/rocks.glb`;
+/** EZ-Tree trees and bushes (tools/assets/build-trees.ts): `<name>` near, `<name>_lod1` far. */
+export const TREES_URL = `${import.meta.env.BASE_URL}assets/trees/trees.glb`;
 
 export interface ModelPart {
   geometry: THREE.BufferGeometry;
@@ -53,9 +76,10 @@ export interface ModelPart {
 
 export type NatureModels = Map<string, ModelPart[]>;
 
-export async function loadNatureModels(url: string = NATURE_URL): Promise<NatureModels> {
+export async function loadNatureModels(url: string): Promise<NatureModels> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(url);
+  tameGltfMaterials(gltf.scene);
   gltf.scene.updateMatrixWorld(true);
 
   const models: NatureModels = new Map();
@@ -95,14 +119,28 @@ function toFloatGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry {
   return geometry;
 }
 
-interface Bucket {
+/** One model's placements on this island, and the meshes that draw them. */
+interface Group {
   category: VegetationCategory;
   /** 16 floats per instance. */
   matrices: Float32Array;
   xs: Float32Array;
   zs: Float32Array;
+  /** Bounding sphere per instance (world middle height and radius), for frustum culling. */
+  cys: Float32Array;
+  radii: Float32Array;
+  /** Per instance, filled while streaming: distance to the camera, inside the frustum. */
+  dist: Float32Array;
+  seen: Uint8Array;
+  buckets: Bucket[];
+}
+
+interface Bucket {
   mesh: THREE.InstancedMesh;
   shadow: THREE.InstancedMesh | null;
+  /** Distance band this bucket draws, in meters [min, max). */
+  near: number;
+  far: number;
 }
 
 export interface VegetationOptions {
@@ -117,9 +155,8 @@ export function buildVegetation(
   palette: Palette,
   options: VegetationOptions = {},
 ) {
-  const group = new THREE.Group();
-  group.name = 'vegetation';
-  const solids: StaticCylinder[] = [];
+  const vegetationGroup = new THREE.Group();
+  vegetationGroup.name = 'vegetation';
   const time = { value: 0 };
   const materials = new Map<string, THREE.MeshStandardMaterial>();
   const clearings = options.clearings ?? [];
@@ -147,7 +184,7 @@ export function buildVegetation(
     return mat;
   };
 
-  const buckets: Bucket[] = [];
+  const groups: Group[] = [];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
@@ -162,30 +199,43 @@ export function buildVegetation(
 
     layer.models.forEach((modelName, modelIndex) => {
       const parts = models.get(modelName);
-      if (!parts) throw new Error(`vegetation layer "${layer.id}": model "${modelName}" not in nature.glb`);
+      if (!parts) throw new Error(`vegetation layer "${layer.id}": model "${modelName}" not in any loaded model pack`);
       const mine = placements.filter((p) => p.model === modelIndex);
       if (mine.length === 0) return;
 
-      const matrices = new Float32Array(mine.length * 16);
-      const xs = new Float32Array(mine.length);
-      const zs = new Float32Array(mine.length);
+      const bounds = boundsOf(parts);
+      const group: Group = {
+        category: layer.category,
+        matrices: new Float32Array(mine.length * 16),
+        xs: new Float32Array(mine.length),
+        zs: new Float32Array(mine.length),
+        cys: new Float32Array(mine.length),
+        radii: new Float32Array(mine.length),
+        dist: new Float32Array(mine.length),
+        seen: new Uint8Array(mine.length),
+        buckets: [],
+      };
       mine.forEach((p, i) => {
         m.compose(pos.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rotY), scl.setScalar(p.scale));
-        m.toArray(matrices, i * 16);
-        xs[i] = p.x;
-        zs[i] = p.z;
-        if (layer.collider) {
-          solids.push({
-            x: p.x,
-            y: p.y,
-            z: p.z,
-            radius: layer.collider.radius * p.scale,
-            height: layer.collider.height * p.scale,
-          });
-        }
+        m.toArray(group.matrices, i * 16);
+        group.xs[i] = p.x;
+        group.zs[i] = p.z;
+        group.cys[i] = p.y + bounds.center.y * p.scale;
+        // Room for the wind sway and the off-center bounds of a rotated model.
+        group.radii[i] = (bounds.radius + Math.hypot(bounds.center.x, bounds.center.z)) * p.scale * 1.1;
       });
+      groups.push(group);
 
-      for (const part of parts) {
+      // Levels of detail: the model up close, then each `_lodN` variant from its distance on.
+      const levels: { parts: ModelPart[]; near: number; far: number }[] = [{ parts, near: 0, far: treatment.drawDistance }];
+      treatment.lods.forEach((distance, i) => {
+        const lodParts = models.get(`${modelName}_lod${i + 1}`);
+        if (!lodParts) return;
+        levels[levels.length - 1]!.far = distance;
+        levels.push({ parts: lodParts, near: distance, far: treatment.drawDistance });
+      });
+      for (const level of levels)
+      for (const part of level.parts) {
         const material = materialFor(part, layer.category);
         const mesh = new THREE.InstancedMesh(part.geometry, material, mine.length);
         mesh.count = 0;
@@ -194,10 +244,10 @@ export function buildVegetation(
         mesh.castShadow = false;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         mesh.name = `${layer.id}:${modelName}`;
-        group.add(mesh);
+        vegetationGroup.add(mesh);
 
         let shadow: THREE.InstancedMesh | null = null;
-        if (treatment.shadowDistance > 0) {
+        if (treatment.shadowDistance > level.near) {
           shadow = new THREE.InstancedMesh(part.geometry, part.material, mine.length);
           shadow.count = 0;
           shadow.frustumCulled = false;
@@ -205,26 +255,52 @@ export function buildVegetation(
           shadow.layers.set(SHADOW_ONLY_LAYER);
           shadow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           shadow.name = `${mesh.name}:shadow`;
-          group.add(shadow);
+          vegetationGroup.add(shadow);
         }
-        buckets.push({ category: layer.category, matrices, xs, zs, mesh, shadow });
+        group.buckets.push({ mesh, shadow, near: level.near, far: level.far });
       }
     });
   });
 
   const lastStream = new THREE.Vector3(Infinity, 0, Infinity);
+  const lastDir = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  const maxDraw = Math.max(...Object.values(TREATMENT).map((t) => t.drawDistance));
+  const x0 = terrain.originX;
+  const z0 = terrain.originZ;
+  const x1 = x0 + terrain.params.size;
+  const z1 = z0 + terrain.params.size;
+  let inRange = true;
+  const cullCamera = new THREE.PerspectiveCamera();
+  const frustum = new THREE.Frustum();
+  const projView = new THREE.Matrix4();
+  const sphere = new THREE.Sphere();
 
-  const stream = (mesh: THREE.InstancedMesh, b: Bucket, x: number, z: number, range: number) => {
-    const r2 = range * range;
+  /** The camera's frustum, widened by CULL_MARGIN on every side. */
+  const updateFrustum = (camera: THREE.PerspectiveCamera) => {
+    const halfV = THREE.MathUtils.degToRad(camera.fov / 2);
+    const halfH = Math.atan(Math.tan(halfV) * camera.aspect);
+    const wideV = Math.min(halfV + CULL_MARGIN, 1.5);
+    const wideH = Math.min(halfH + CULL_MARGIN, 1.5);
+    cullCamera.fov = THREE.MathUtils.radToDeg(wideV * 2);
+    cullCamera.aspect = Math.tan(wideH) / Math.tan(wideV);
+    cullCamera.near = 0.1;
+    cullCamera.far = maxDraw + 50;
+    cullCamera.updateProjectionMatrix();
+    projView.multiplyMatrices(cullCamera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(projView);
+  };
+
+  const write = (mesh: THREE.InstancedMesh, g: Group, near: number, far: number, culled: boolean) => {
     const dst = mesh.instanceMatrix.array as Float32Array;
     let count = 0;
-    for (let i = 0; i < b.xs.length; i++) {
-      const dx = b.xs[i]! - x;
-      const dz = b.zs[i]! - z;
-      if (dx * dx + dz * dz > r2) continue;
-      dst.set(b.matrices.subarray(i * 16, i * 16 + 16), count * 16);
+    for (let i = 0; i < g.xs.length; i++) {
+      const d = g.dist[i]!;
+      if (d >= far || d < near || (culled && !g.seen[i])) continue;
+      dst.set(g.matrices.subarray(i * 16, i * 16 + 16), count * 16);
       count++;
     }
+    if (count === 0 && mesh.count === 0) return;
     mesh.count = count;
     mesh.instanceMatrix.clearUpdateRanges();
     mesh.instanceMatrix.addUpdateRange(0, count * 16);
@@ -232,29 +308,69 @@ export function buildVegetation(
   };
 
   return {
-    group,
-    /** Trunks and boulders for the physics world. */
-    solids,
-    instanceCount: buckets.reduce((n, b) => n + b.xs.length, 0),
-    update(camera: THREE.Vector3, elapsedSeconds: number) {
+    group: vegetationGroup,
+    instanceCount: groups.reduce((n, g) => n + g.xs.length, 0),
+    /** Call after the camera's world matrix is up to date for this frame. */
+    update(camera: THREE.PerspectiveCamera, elapsedSeconds: number) {
       time.value = elapsedSeconds;
-      const dx = camera.x - lastStream.x;
-      const dz = camera.z - lastStream.z;
-      if (dx * dx + dz * dz < RESTREAM_DISTANCE * RESTREAM_DISTANCE) return;
-      lastStream.copy(camera);
-      for (const b of buckets) {
-        const t = TREATMENT[b.category];
-        stream(b.mesh, b, camera.x, camera.z, t.drawDistance);
-        if (b.shadow) stream(b.shadow, b, camera.x, camera.z, t.shadowDistance);
+      const at = camera.position;
+      camera.getWorldDirection(dir);
+      const dx = at.x - lastStream.x;
+      const dz = at.z - lastStream.z;
+      const moved = dx * dx + dz * dz >= RESTREAM_DISTANCE * RESTREAM_DISTANCE;
+      const turned = dir.dot(lastDir) < Math.cos(RESTREAM_TURN);
+      if (!moved && !turned) return;
+      // A whole island out of draw range: empty its buffers once, then skip it.
+      const ox = Math.max(x0 - at.x, 0, at.x - x1);
+      const oz = Math.max(z0 - at.z, 0, at.z - z1);
+      const near = Math.hypot(ox, oz) < maxDraw;
+      if (!near && !inRange) return;
+      inRange = near;
+      lastDir.copy(dir);
+      if (moved) lastStream.copy(at);
+      updateFrustum(camera);
+      for (const g of groups) {
+        const t = TREATMENT[g.category];
+        for (let i = 0; i < g.xs.length; i++) {
+          const ix = g.xs[i]! - at.x;
+          const iz = g.zs[i]! - at.z;
+          const d = near ? Math.sqrt(ix * ix + iz * iz) : Infinity;
+          g.dist[i] = d;
+          if (d >= t.drawDistance) {
+            g.seen[i] = 0;
+            continue;
+          }
+          sphere.center.set(g.xs[i]!, g.cys[i]!, g.zs[i]!);
+          sphere.radius = g.radii[i]!;
+          g.seen[i] = frustum.intersectsSphere(sphere) ? 1 : 0;
+        }
+        for (const b of g.buckets) {
+          write(b.mesh, g, b.near, b.far, true);
+          // Shadows fall into view from outside it: distance only, and only when we moved.
+          if (b.shadow && moved) write(b.shadow, g, b.near, Math.min(b.far, t.shadowDistance), false);
+        }
       }
     },
   };
 }
 
+/** Bounding sphere of a model (all its parts), in model units. */
+function boundsOf(parts: readonly ModelPart[]): THREE.Sphere {
+  const box = new THREE.Box3();
+  for (const part of parts) {
+    part.geometry.computeBoundingBox();
+    if (part.geometry.boundingBox) box.union(part.geometry.boundingBox);
+  }
+  const sphere = new THREE.Sphere();
+  if (box.isEmpty()) return sphere;
+  return box.getBoundingSphere(sphere);
+}
+
 /** Which palette ramp a nature-pack or rock-scan material gets, by material name. */
 function lookFor(materialName: string): VegetationLook {
   if (/rock|boulder/i.test(materialName)) return 'rock';
-  if (/flower/i.test(materialName)) return 'flowers';
+  if (/^leaves_(oak|ash|aspen)/i.test(materialName)) return 'foliage';
+  if (/flower|periwinkle/i.test(materialName)) return 'flowers';
   if (/bark_deadtree/i.test(materialName)) return 'deadwood';
   if (/bark/i.test(materialName)) return 'bark';
   if (/pine/i.test(materialName)) return 'conifer';
@@ -282,7 +398,7 @@ function applyTreatment(
   recolor: Recolor | null,
 ): void {
   const fadeEnd = t.drawDistance;
-  const fadeStart = t.drawDistance * 0.8;
+  const fadeStart = t.drawDistance - t.fadeBand;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time;
     shader.uniforms.uWind = { value: t.wind };
@@ -310,6 +426,31 @@ function applyTreatment(
           #endif`,
         );
     }
+    if (material.alphaTest > 0) {
+      // Mipmaps average a leaf's cut-out alpha toward the background, so with a
+      // plain alpha test a distant crown thins to bare twigs. Sharpen the alpha
+      // by how far down the mip chain this pixel samples, so the canopy keeps
+      // its body at every distance (Ben Golus, "Anti-aliased Alpha Test").
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <alphatest_fragment>',
+        /* glsl */ `#ifdef USE_MAP
+          vec2 leafTexel = vMapUv * vec2(textureSize(map, 0));
+          vec2 leafDx = dFdx(leafTexel);
+          vec2 leafDy = dFdy(leafTexel);
+          float leafMip = max(0.0, 0.5 * log2(max(dot(leafDx, leafDx), dot(leafDy, leafDy))));
+          diffuseColor.a *= 1.0 + leafMip * 0.28;
+        #endif
+        #include <alphatest_fragment>`,
+      );
+    }
+    if (material.side === THREE.DoubleSide) {
+      // Leaf cards: light both faces with the crown normal (no back-face flip,
+      // which would turn every card facing away from the camera black).
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        THREE.ShaderChunk.normal_fragment_begin.replace(/normal\s*\*=\s*faceDirection;/g, ''),
+      );
+    }
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -336,5 +477,7 @@ function applyTreatment(
         gl_Position = projectionMatrix * mvPosition;`,
       );
   };
-  material.customProgramCacheKey = () => (recolor ? 'nearshore-vegetation-recolor' : 'nearshore-vegetation');
+  const sided = material.side === THREE.DoubleSide ? '-2s' : '';
+  const cutout = material.alphaTest > 0 ? '-cut' : '';
+  material.customProgramCacheKey = () => (recolor ? 'nearshore-vegetation-recolor' : 'nearshore-vegetation') + sided + cutout;
 }

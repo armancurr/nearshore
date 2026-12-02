@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  createForestField,
+  islandForestField,
   createNoise2D,
   deriveSeed,
   fbm,
@@ -43,6 +43,29 @@ const LOOK: Record<TerrainLayer, LayerLook> = {
 
 /** Vertices per chunk side minus one; chunks are frustum-culled on their own. */
 const CHUNK_CELLS = 64;
+/**
+ * Level of detail per chunk: every `step`-th vertex from `distance` on
+ * (measured from the chunk's middle). Bands are wider than a chunk, so two
+ * neighbors are never more than one level apart.
+ *
+ * Every level hangs a skirt down its edges, deep enough to cover the
+ * T-junction gap against a neighbor one level finer or coarser, so the sky
+ * never shows through the ground.
+ */
+const LODS: readonly { step: number; distance: number }[] = [
+  { step: 1, distance: 0 },
+  { step: 2, distance: 200 },
+  { step: 4, distance: 420 },
+  { step: 8, distance: 900 },
+];
+/**
+ * THREE.LOD hysteresis is a fraction of the switch distance. (It was 20,
+ * which made a level stay forever once it had been picked: chunks seen
+ * from afar stayed coarse up close, with holes and floating grass.)
+ */
+const LOD_HYSTERESIS = 0.08;
+/** Skirt depth on top of the measured edge gap, in meters. */
+const SKIRT_MARGIN = 0.6;
 const TEXTURE_SIZE = 1024;
 
 export const TERRAIN_TEXTURE_URL = `${import.meta.env.BASE_URL}assets/terrain/`;
@@ -110,7 +133,7 @@ async function loadPixels(url: string): Promise<Uint8ClampedArray> {
 
 export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, palette: Palette): THREE.Group {
   const { resolution: n } = terrain.params;
-  const { heights, cellSize, origin } = terrain;
+  const { heights, cellSize, originX, originZ } = terrain;
   const count = n * n;
 
   // Per-vertex data for the whole grid; chunks copy their window out of it.
@@ -118,7 +141,7 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
   const splat = new Uint8Array(count * 4);
   const extra = new Uint8Array(count * 3);
 
-  const forest = createForestField(terrain.seed);
+  const forest = islandForestField(terrain);
   const variationNoise = createNoise2D(deriveSeed(terrain.seed, 200));
   const edgeNoise = createNoise2D(deriveSeed(terrain.seed, 201));
   const h = (ix: number, iz: number) =>
@@ -129,8 +152,8 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
   for (let iz = 0; iz < n; iz++) {
     for (let ix = 0; ix < n; ix++) {
       const i = iz * n + ix;
-      const x = origin + ix * cellSize;
-      const z = origin + iz * cellSize;
+      const x = originX + ix * cellSize;
+      const z = originZ + iz * cellSize;
       const y = heights[i]!;
 
       const dx = (h(ix + 1, iz) - h(ix - 1, iz)) / (2 * cellSize);
@@ -174,58 +197,153 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
   const group = new THREE.Group();
   group.name = 'terrain';
 
-  // One shared index buffer: every chunk has the same topology.
-  const side = CHUNK_CELLS + 1;
-  const index: number[] = [];
-  for (let z = 0; z < CHUNK_CELLS; z++) {
-    for (let x = 0; x < CHUNK_CELLS; x++) {
-      const a = z * side + x;
-      const b = a + 1;
-      const c = a + side;
-      const d = c + 1;
-      // Counter-clockwise seen from above (+y).
-      index.push(a, c, b, b, c, d);
+  const indexCache = new Map<number, THREE.BufferAttribute>();
+  const gridIndex = (cells: number) => {
+    let attr = indexCache.get(cells);
+    if (attr) return attr;
+    const side = cells + 1;
+    const index: number[] = [];
+    for (let z = 0; z < cells; z++) {
+      for (let x = 0; x < cells; x++) {
+        const a = z * side + x;
+        const b = a + 1;
+        const c = a + side;
+        const d = c + 1;
+        // Counter-clockwise seen from above (+y).
+        index.push(a, c, b, b, c, d);
+      }
     }
-  }
-  const indexAttr = new THREE.BufferAttribute(new Uint16Array(index), 1);
+    // Skirt: one quad hanging under every edge segment (vertices after the grid).
+    {
+      const ring = edgeRing(cells);
+      const base = side * side;
+      for (let k = 0; k < ring.length; k++) {
+        const a = ring[k]!;
+        const b = ring[(k + 1) % ring.length]!;
+        const a2 = base + k;
+        const b2 = base + ((k + 1) % ring.length);
+        index.push(a, b, a2, b, b2, a2, a, a2, b, b, a2, b2);
+      }
+    }
+    attr = new THREE.BufferAttribute(new Uint16Array(index), 1);
+    indexCache.set(cells, attr);
+    return attr;
+  };
+
+  const gridAt = (cx: number, cz: number, x: number, z: number) => {
+    const gx = Math.min(cx + x, n - 1);
+    const gz = Math.min(cz + z, n - 1);
+    return { gx, gz, src: gz * n + gx };
+  };
+
+  /**
+   * How far each level's edge can sit from its neighbors' edges: along every
+   * chunk side, the gap between this level's straight edge segments and those
+   * of the levels one finer and one coarser.
+   */
+  const skirtDepths = (cx: number, cz: number): number[] => {
+    const sides: Float32Array[] = [];
+    for (const [ox, oz, ax, az] of [
+      [0, 0, 1, 0],
+      [0, CHUNK_CELLS, 1, 0],
+      [0, 0, 0, 1],
+      [CHUNK_CELLS, 0, 0, 1],
+    ] as const) {
+      const f = new Float32Array(CHUNK_CELLS + 1);
+      for (let k = 0; k <= CHUNK_CELLS; k++) f[k] = heights[gridAt(cx, cz, ox + ax * k, oz + az * k).src]!;
+      sides.push(f);
+    }
+    const edgeAt = (f: Float32Array, step: number, k: number) => {
+      const a = Math.floor(k / step) * step;
+      const b = Math.min(a + step, CHUNK_CELLS);
+      return a === b ? f[a]! : f[a]! + (f[b]! - f[a]!) * ((k - a) / (b - a));
+    };
+    return LODS.map((level, i) => {
+      let gap = 0;
+      for (const j of [i - 1, i + 1]) {
+        const other = LODS[j];
+        if (!other) continue;
+        for (const f of sides) {
+          for (let k = 0; k <= CHUNK_CELLS; k++) {
+            gap = Math.max(gap, Math.abs(edgeAt(f, level.step, k) - edgeAt(f, other.step, k)));
+          }
+        }
+      }
+      return gap + SKIRT_MARGIN;
+    });
+  };
+
+  /** Chunk geometry relative to (px, py, pz), so the LOD object can sit at the chunk's middle. */
+  const chunkGeometry = (cx: number, cz: number, step: number, skirtDepth: number, px: number, py: number, pz: number) => {
+    const cells = CHUNK_CELLS / step;
+    const side = cells + 1;
+    const ring = edgeRing(cells);
+    const total = side * side + ring.length;
+    const positions = new Float32Array(total * 3);
+    const chunkNormals = new Float32Array(total * 3);
+    const chunkSplat = new Uint8Array(total * 4);
+    const chunkExtra = new Uint8Array(total * 3);
+    const copy = (src: number, dst: number, gx: number, gz: number, drop: number) => {
+      positions[dst * 3] = originX + gx * cellSize - px;
+      positions[dst * 3 + 1] = heights[src]! - drop - py;
+      positions[dst * 3 + 2] = originZ + gz * cellSize - pz;
+      chunkNormals.set(normals.subarray(src * 3, src * 3 + 3), dst * 3);
+      chunkSplat.set(splat.subarray(src * 4, src * 4 + 4), dst * 4);
+      chunkExtra.set(extra.subarray(src * 3, src * 3 + 3), dst * 3);
+    };
+    for (let z = 0; z < side; z++) {
+      for (let x = 0; x < side; x++) {
+        const { gx, gz, src } = gridAt(cx, cz, x * step, z * step);
+        copy(src, z * side + x, gx, gz, 0);
+      }
+    }
+    ring.forEach((v, k) => {
+      const { gx, gz, src } = gridAt(cx, cz, (v % side) * step, Math.floor(v / side) * step);
+      copy(src, side * side + k, gx, gz, skirtDepth);
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setIndex(gridIndex(cells));
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(chunkNormals, 3));
+    geometry.setAttribute('aSplat', new THREE.BufferAttribute(chunkSplat, 4, true));
+    geometry.setAttribute('aExtra', new THREE.BufferAttribute(chunkExtra, 3, true));
+    geometry.computeBoundingSphere();
+    geometry.computeBoundingBox();
+    return geometry;
+  };
 
   for (let cz = 0; cz < n - 1; cz += CHUNK_CELLS) {
     for (let cx = 0; cx < n - 1; cx += CHUNK_CELLS) {
-      const positions = new Float32Array(side * side * 3);
-      const chunkNormals = new Float32Array(side * side * 3);
-      const chunkSplat = new Uint8Array(side * side * 4);
-      const chunkExtra = new Uint8Array(side * side * 3);
-      for (let z = 0; z < side; z++) {
-        for (let x = 0; x < side; x++) {
-          const gx = Math.min(cx + x, n - 1);
-          const gz = Math.min(cz + z, n - 1);
-          const src = gz * n + gx;
-          const dst = z * side + x;
-          positions[dst * 3] = origin + gx * cellSize;
-          positions[dst * 3 + 1] = heights[src]!;
-          positions[dst * 3 + 2] = origin + gz * cellSize;
-          chunkNormals.set(normals.subarray(src * 3, src * 3 + 3), dst * 3);
-          chunkSplat.set(splat.subarray(src * 4, src * 4 + 4), dst * 4);
-          chunkExtra.set(extra.subarray(src * 3, src * 3 + 3), dst * 3);
-        }
-      }
-      const geometry = new THREE.BufferGeometry();
-      geometry.setIndex(indexAttr);
-      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geometry.setAttribute('normal', new THREE.BufferAttribute(chunkNormals, 3));
-      geometry.setAttribute('aSplat', new THREE.BufferAttribute(chunkSplat, 4, true));
-      geometry.setAttribute('aExtra', new THREE.BufferAttribute(chunkExtra, 3, true));
-      geometry.computeBoundingSphere();
-      geometry.computeBoundingBox();
-
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.receiveShadow = true;
-      mesh.castShadow = true;
-      mesh.name = `terrain:${cx / CHUNK_CELLS},${cz / CHUNK_CELLS}`;
-      group.add(mesh);
+      const lod = new THREE.LOD();
+      lod.name = `terrain:${terrain.seed}:${cx / CHUNK_CELLS},${cz / CHUNK_CELLS}`;
+      const mid = gridAt(cx, cz, CHUNK_CELLS / 2, CHUNK_CELLS / 2);
+      const px = originX + mid.gx * cellSize;
+      const pz = originZ + mid.gz * cellSize;
+      // Anchored at the ground's height, so the switch distance is the real 3D distance.
+      const py = heights[mid.src]!;
+      lod.position.set(px, py, pz);
+      const depths = skirtDepths(cx, cz);
+      LODS.forEach((level, i) => {
+        const mesh = new THREE.Mesh(chunkGeometry(cx, cz, level.step, depths[i]!, px, py, pz), material);
+        mesh.receiveShadow = true;
+        mesh.castShadow = level.step === 1;
+        lod.addLevel(mesh, level.distance, LOD_HYSTERESIS);
+      });
+      group.add(lod);
     }
   }
   return group;
+}
+
+/** Grid indices around the edge of a (cells+1)² grid, in order. */
+function edgeRing(cells: number): number[] {
+  const side = cells + 1;
+  const out: number[] = [];
+  for (let x = 0; x < cells; x++) out.push(x);
+  for (let z = 0; z < cells; z++) out.push(z * side + cells);
+  for (let x = cells; x > 0; x--) out.push(cells * side + x);
+  for (let z = cells; z > 0; z--) out.push(z * side);
+  return out;
 }
 
 function createTerrainMaterial(textures: TerrainTextures, palette: Palette): THREE.MeshStandardMaterial {

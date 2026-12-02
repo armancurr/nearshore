@@ -5,7 +5,14 @@ import { applyPaletteToCss, palette } from './theme/palette.ts';
 import { createHud } from './hud/hud.ts';
 import { optionsFromUrl, startGame } from './game.ts';
 
-const SERVER_URL = import.meta.env.VITE_SERVER_URL ?? 'http://localhost:8787';
+/**
+ * Unset: the local wrangler dev server. Empty: the page's own origin (prod,
+ * where the Worker serves the client too).
+ */
+const SERVER_URL =
+  import.meta.env.VITE_SERVER_URL === undefined
+    ? 'http://localhost:8787'
+    : import.meta.env.VITE_SERVER_URL || window.location.origin;
 
 applyPaletteToCss(palette);
 
@@ -14,7 +21,7 @@ $('protocol-version').textContent = `v${PROTOCOL_VERSION}`;
 $('content-hash').textContent = contentHash;
 
 const hud = createHud();
-startGame(document.querySelector<HTMLCanvasElement>('#scene')!, hud, optionsFromUrl()).catch(
+startGame(document.querySelector<HTMLCanvasElement>('#scene')!, hud, optionsFromUrl(SERVER_URL)).catch(
   (err: unknown) => {
     console.error(err);
     hud.setError(`Failed to start: ${err instanceof Error ? err.message : String(err)}`);
