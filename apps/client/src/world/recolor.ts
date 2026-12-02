@@ -71,3 +71,37 @@ vec3 recolor(vec3 albedo, vec3 dark, vec3 mid, vec3 light, vec2 stats) {
   return t < 0.5 ? mix(dark, mid, t * 2.0) : mix(mid, light, t * 2.0 - 1.0);
 }
 `;
+
+/**
+ * Gradient-maps a standard material's albedo texture onto `ramp` (for props
+ * that need nothing else from their shader). No-op without a map.
+ */
+export function applyRecolor(material: THREE.MeshStandardMaterial, ramp: Ramp): void {
+  if (!material.map) return;
+  const [dark, mid, light] = rampColors(ramp);
+  const stats = textureStats(material.map);
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uRampDark = { value: dark };
+    shader.uniforms.uRampMid = { value: mid };
+    shader.uniforms.uRampLight = { value: light };
+    shader.uniforms.uLumaStats = { value: stats };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec3 uRampDark;
+        uniform vec3 uRampMid;
+        uniform vec3 uRampLight;
+        uniform vec2 uLumaStats;
+        ${RECOLOR_GLSL}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `#ifdef USE_MAP
+          vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+          diffuseColor *= vec4(recolor(sampledDiffuseColor.rgb, uRampDark, uRampMid, uRampLight, uLumaStats), sampledDiffuseColor.a);
+        #endif`,
+      );
+  };
+  material.customProgramCacheKey = () => 'nearshore-recolor';
+}

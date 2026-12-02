@@ -19,3 +19,8 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Palette follow-ups: reflect the clouds in the sea, give the HUD (`palette.ui`) and the collapse ash/ember accents colors from the swatches.
 - Trail details: wooden steps or signposts at trailheads and junctions, ruts and puddles, trail-side rocks.
 - Distant-terrain look: macro color texture or satellite-style albedo so the island reads well from the summit and from boats.
+- Item discoverability: a faint glint/sparkle on loose items when sunlit (or at flashlight range at night); small pale items (flashlight, wrench) blend into the trail.
+- Interact prompt shows the gamepad button (X) when playing on a pad; line-of-sight check so items behind a rock or trunk can't be picked up.
+- Held-item polish: per-item hand poses tuned in-game, sway from look motion, a hand/arm model, drop and throw animations.
+- Hotbar icons: tighter framing for long thin tools (crowbar, wrench), so they read at 64 px.
+- CC0 models for the battery and wire spool (procedural placeholders today).

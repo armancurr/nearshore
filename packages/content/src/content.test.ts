@@ -7,14 +7,14 @@ describe('content bundle', () => {
   });
 
   it('rejects duplicate ids', () => {
-    const item = { id: 'dup', name: 'Dup', category: 'tool' } as const;
+    const item = { id: 'dup', name: 'Dup', category: 'tool', model: 'm' } as const;
     expect(() => ContentBundle.parse({ items: [item, item], vegetationSets: [] })).toThrow(/duplicate/);
   });
 
   it('rejects non-snake_case ids', () => {
     expect(() =>
       ContentBundle.parse({
-        items: [{ id: 'Bad-Id', name: 'x', category: 'tool' }],
+        items: [{ id: 'Bad-Id', name: 'x', category: 'tool', model: 'm' }],
         vegetationSets: [],
       }),
     ).toThrow();

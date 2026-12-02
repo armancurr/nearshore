@@ -13,12 +13,30 @@ export const ContentId = z
 
 export const ItemCategory = z.enum(['resource', 'tool', 'weapon', 'utility', 'guide']);
 
+const Vec3 = z.tuple([z.number(), z.number(), z.number()]);
+
 export const ItemDef = z.object({
   id: ContentId,
   name: z.string().min(1),
   category: ItemCategory,
-  /** Inventory slots this item takes up. */
-  slots: z.number().int().min(1).default(1),
+  /** Inventory slots this item takes up (§5.4: big items take two). */
+  slots: z.number().int().min(1).max(3).default(1),
+  /** One line shown when the item is held or aimed at. */
+  description: z.string().default(''),
+  /**
+   * Model node in the props pack (`tools/assets/build-props.ts`) or a
+   * procedural prop built by the client. Modeled at real size, resting on y = 0.
+   */
+  model: z.string().min(1),
+  /** How the item sits in the player's hand (first-person view). */
+  held: z
+    .object({
+      /** Offset from the default hand position, in meters (x right, y up, z back). */
+      offset: Vec3.default([0, 0, 0]),
+      /** Rotation in degrees (XYZ) applied to the resting model. */
+      rotation: Vec3.default([0, 0, 0]),
+    })
+    .default({ offset: [0, 0, 0], rotation: [0, 0, 0] }),
   tags: z.array(z.string()).default([]),
 });
 export type ItemDef = z.infer<typeof ItemDef>;

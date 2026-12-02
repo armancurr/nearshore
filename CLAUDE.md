@@ -22,9 +22,10 @@ pnpm deploy:dev     # deploy the Worker to the dev environment
 pnpm --filter @nearshore/tools-assets nature <pack/glTF>   # rebuild nature.glb (tools/assets/README.md)
 pnpm --filter @nearshore/tools-assets terrain              # rebuild terrain textures (downloads CC0 sources)
 pnpm --filter @nearshore/tools-assets rocks                # rebuild rocks.glb from Poly Haven rock scans
+pnpm --filter @nearshore/tools-assets props                # rebuild props.glb (item models) from Poly Haven scans
 ```
 
-Play-test URL options: `?seed=N` (island), `?t=M` (start minute). `F3` stats, `[`/`]` clock speed; dev console has `nearshore.teleport(x, z)` / `nearshore.setMinute(m)` / `nearshore.terrain.trails`.
+Play-test URL options: `?seed=N` (island), `?t=M` (start minute). `F3` stats, `[`/`]` clock speed; dev console has `nearshore.teleport(x, z)` / `nearshore.setMinute(m)` / `nearshore.give('fuel_can')` / `nearshore.items()` / `nearshore.terrain.trails`.
 
 ## Layout
 

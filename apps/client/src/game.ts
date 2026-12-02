@@ -12,6 +12,10 @@ import { createTerrainMesh, loadTerrainTextures } from './world/terrain.ts';
 import { createGrassModels } from './world/grass.ts';
 import { buildVegetation, loadNatureModels, ROCKS_URL } from './world/vegetation.ts';
 import { createWater } from './world/water.ts';
+import { loadItemModels, renderItemIcons } from './world/props.ts';
+import { createWorldItemsView } from './world/world-items.ts';
+import { createViewmodel } from './player/viewmodel.ts';
+import { createScavenging } from './player/scavenge.ts';
 
 /** Fixed physics step (the render loop interpolates between steps). */
 const STEP = 1 / 60;
@@ -50,6 +54,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // Two passes per frame (world + held item): reset the stats once per frame ourselves.
+  renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1500);
@@ -59,10 +65,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   scene.add(water.mesh);
 
   hud.setLoading('Loading terrain and vegetation…');
-  const [terrainTextures, natureModels, rockModels] = await Promise.all([
+  const [terrainTextures, natureModels, rockModels, itemModels] = await Promise.all([
     loadTerrainTextures(renderer),
     loadNatureModels(),
     loadNatureModels(ROCKS_URL),
+    loadItemModels(content.items, palette),
   ]);
   scene.add(createTerrainMesh(terrain, terrainTextures, palette));
 
@@ -73,6 +80,18 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     clearings: [{ x: spawn.x, z: spawn.z, radius: 3 }],
   });
   scene.add(vegetation.group);
+
+  const worldItems = createWorldItemsView(terrain, itemModels);
+  scene.add(worldItems.group);
+  const viewmodel = createViewmodel(itemModels);
+  const scavenging = createScavenging({
+    terrain,
+    items: content.items,
+    view: worldItems,
+    viewmodel,
+    hud,
+    icons: renderItemIcons(itemModels, content.items, palette),
+  });
 
   hud.setLoading('Starting physics…');
   const physics = await createPhysics(terrain, vegetation.solids);
@@ -90,6 +109,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    viewmodel.resize(w / h);
   };
   window.addEventListener('resize', resize);
   resize();
@@ -111,6 +131,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         setMinute: (minute: number) => {
           elapsedMs = minute * 60_000;
         },
+        /** Put an item in the inventory, e.g. nearshore.give('fuel_can'). */
+        give: (item: string) => scavenging.give(item),
+        items: () => [...scavenging.worldItems()],
       },
     });
   }
@@ -119,6 +142,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   let last = performance.now();
   let fps = 60;
   const feet = new THREE.Vector3();
+  const viewDir = new THREE.Vector3();
   const zero = { x: 0, y: 0 };
 
   renderer.setAnimationLoop(() => {
@@ -127,6 +151,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     last = now;
     fps = THREE.MathUtils.lerp(fps, 1 / Math.max(dt, 1e-4), 0.05);
 
+    renderer.info.reset();
     input.poll();
     if (input.pressed('pause')) input.release();
     if (input.pressed('debugOverlay')) hud.toggleDebug();
@@ -156,8 +181,15 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     sky.update(skyState, camera, feet, now / 1000);
     water.update(camera, sky.lighting, now / 1000);
     vegetation.update(camera.position, now / 1000);
+    worldItems.update(camera.position);
+
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(viewDir);
+    scavenging.update(input, { eye: camera.position, dir: viewDir, feet, yaw: player.yaw });
+    viewmodel.update(dt, camera, sky.lighting, player.speed, player.grounded || player.mode === 'swim');
 
     renderer.render(scene, camera);
+    viewmodel.render(renderer);
     hud.setClock(elapsedMs, timeScale);
 
     if (hud.debugVisible) {
@@ -168,6 +200,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · ${player.mode}${player.grounded || player.mode === 'swim' ? '' : ' (air)'} · ${player.speed.toFixed(1)} m/s`,
           `hour ${skyState.hour.toFixed(2)} · daylight ${skyState.daylight.toFixed(2)} · collapse ${skyState.collapse.toFixed(2)}`,
           `seed ${options.seed} · ${vegetation.instanceCount} plants · ${vegetation.solids.length} solids`,
+          `inventory ${scavenging.inventory.entries.map((e) => e.item).join(', ') || 'empty'}`,
         ].join('\n'),
       );
     }

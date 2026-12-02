@@ -35,6 +35,6 @@ Phases from [docs/game-plan.md §10](docs/game-plan.md#10-build-plan-fast-phased
 
 ## Phase 2 — Scavenge
 
-- [ ] Interact (E), pickups, slot-based inventory, HUD
+- [x] Interact (E), pickups, slot-based inventory, HUD: 6-slot hotbar (big items take 2), pick up with E, drop with G, 1–6 / wheel / D-pad to select; rules in `sim/inventory.ts` + `sim/pickups.ts` (aim targeting, drop position, deterministic loose items along trails); items are content definitions with Poly Haven prop scans (`props.glb`, `tools/assets/build-props.ts`) or procedural props, gradient-mapped per item; held item drawn in its own pass (`client/player/viewmodel.ts`); hotbar icons rendered from the models
 - [ ] Crates and wrecks with random loot tables (content definitions)
 - [ ] Readable guide notes

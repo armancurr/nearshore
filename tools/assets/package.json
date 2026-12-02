@@ -6,7 +6,8 @@
   "scripts": {
     "nature": "node build-nature.ts",
     "terrain": "node build-terrain.ts",
-    "rocks": "node build-rocks.ts"
+    "rocks": "node build-rocks.ts",
+    "props": "node build-props.ts"
   },
   "devDependencies": {
     "@gltf-transform/cli": "^4.5.1",

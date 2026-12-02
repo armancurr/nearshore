@@ -1,0 +1,169 @@
+import type { ItemDef } from '@nearshore/content';
+import { INVENTORY_SLOTS } from '@nearshore/shared';
+import {
+  addItem,
+  createInventory,
+  dropPosition,
+  entryAt,
+  findInteractTarget,
+  hasRoomFor,
+  removeAt,
+  scatterLooseItems,
+  type Inventory,
+  type Terrain,
+  type Vec3,
+  type WorldItem,
+} from '@nearshore/sim';
+import type { Hud } from '../hud/hud.ts';
+import type { InputManager } from '../input/input.ts';
+import type { Viewmodel } from './viewmodel.ts';
+import type { WorldItemsView } from '../world/world-items.ts';
+
+/** Loose items along the trails until crates and wrecks hold the loot (next Phase 2 task). */
+const LOOSE_ITEM_COUNT = 80;
+
+export interface ScavengeDeps {
+  terrain: Terrain;
+  items: readonly ItemDef[];
+  view: WorldItemsView;
+  viewmodel: Viewmodel;
+  hud: Hud;
+  icons: ReadonlyMap<string, string>;
+}
+
+export interface ScavengeFrame {
+  eye: Vec3;
+  /** Unit view direction. */
+  dir: Vec3;
+  feet: Vec3;
+  yaw: number;
+}
+
+/**
+ * Scavenging (§5.4, Phase 2): items in the world, aiming at them, picking up
+ * (E), dropping (G) and choosing a slot. Rules come from `@nearshore/sim`;
+ * this wires them to input, rendering and the HUD. Single player for now;
+ * Phase 4 moves the decisions to the server.
+ */
+export function createScavenging({ terrain, items, view, viewmodel, hud, icons }: ScavengeDeps) {
+  const defs = new Map(items.map((d) => [d.id, d]));
+  const def = (id: string) => {
+    const d = defs.get(id);
+    if (!d) throw new Error(`unknown item "${id}"`);
+    return d;
+  };
+  const world = new Map<number, WorldItem>();
+  let inventory: Inventory = createInventory(INVENTORY_SLOTS);
+  let selected = 0;
+  let nextUid = 1;
+
+  const place = (item: WorldItem) => {
+    world.set(item.uid, item);
+    view.add(item);
+    nextUid = Math.max(nextUid, item.uid + 1);
+  };
+
+  for (const item of scatterLooseItems(terrain, {
+    pool: items.map((d) => ({ item: d.id, weight: 1 })),
+    count: LOOSE_ITEM_COUNT,
+    trailOffset: [0.9, 2.2],
+    firstUid: nextUid,
+  })) {
+    place(item);
+  }
+
+  /** Slot starts you can stop on: each item's first slot, and every empty slot. */
+  const stops = () => {
+    const out: number[] = [];
+    for (let slot = 0; slot < inventory.capacity; ) {
+      out.push(slot);
+      slot += entryAt(inventory, slot)?.size ?? 1;
+    }
+    return out;
+  };
+
+  const step = (delta: number) => {
+    const list = stops();
+    const owner = entryAt(inventory, selected);
+    const here = list.indexOf(owner ? owner.slot : selected);
+    selected = list[(((here + delta) % list.length) + list.length) % list.length]!;
+  };
+
+  const refreshHud = () => {
+    hud.setHotbar(
+      inventory.capacity,
+      inventory.entries.map((e) => ({ slot: e.slot, size: e.size, name: def(e.item).name, icon: icons.get(e.item) })),
+      selected,
+    );
+    const held = entryAt(inventory, selected);
+    const heldDef = held ? def(held.item) : null;
+    viewmodel.hold(heldDef);
+    hud.setHeld(heldDef);
+  };
+
+  const pickUp = (target: WorldItem) => {
+    const d = def(target.item);
+    // Into the selected slot if it's free; otherwise wherever there's room.
+    const next = addItem(inventory, { uid: target.uid, item: target.item, size: d.slots }, entryAt(inventory, selected) ? -1 : selected);
+    if (!next) {
+      hud.toast(`No room for the ${d.name}: it takes ${d.slots} slots`, 'warn');
+      return;
+    }
+    // Empty hands take what you just picked up.
+    if (!entryAt(inventory, selected)) selected = next.entries.find((e) => e.uid === target.uid)!.slot;
+    inventory = next;
+    world.delete(target.uid);
+    view.remove(target.uid);
+  };
+
+  const drop = (frame: ScavengeFrame) => {
+    const removed = removeAt(inventory, selected);
+    if (!removed) return;
+    inventory = removed.inventory;
+    selected = removed.entry.slot;
+    const at = dropPosition(frame.feet, frame.yaw, terrain.heightAt);
+    place({ uid: removed.entry.uid, item: removed.entry.item, ...at, rotY: frame.yaw });
+  };
+
+  refreshHud();
+
+  return {
+    get inventory(): Inventory {
+      return inventory;
+    },
+    worldItems: (): IterableIterator<WorldItem> => world.values(),
+
+    update(input: InputManager, frame: ScavengeFrame) {
+      for (let i = 0; i < inventory.capacity; i++) {
+        if (input.pressed(`slot${i + 1}` as 'slot1')) selected = i;
+      }
+      if (input.pressed('slotNext')) step(1);
+      if (input.pressed('slotPrev')) step(-1);
+      const wheel = input.consumeWheel();
+      if (wheel !== 0) step(wheel);
+
+      const target = input.active ? findInteractTarget(frame.eye, frame.dir, world.values()) : null;
+      view.setHighlighted(target?.uid ?? null);
+      if (target) {
+        const d = def(target.item);
+        const room = hasRoomFor(inventory, d.slots);
+        hud.setPrompt(room ? `Pick up ${d.name}` : `${d.name} · no room (${d.slots} slots)`, 'E', !room);
+        if (input.pressed('interact')) pickUp(target);
+      } else {
+        hud.setPrompt(null);
+      }
+
+      if (input.pressed('drop')) drop(frame);
+      refreshHud();
+    },
+
+    /** Dev helper: put an item straight into the inventory. */
+    give(item: string): boolean {
+      const d = def(item);
+      const next = addItem(inventory, { uid: nextUid++, item, size: d.slots }, selected);
+      if (next) inventory = next;
+      refreshHud();
+      return next !== null;
+    },
+  };
+}

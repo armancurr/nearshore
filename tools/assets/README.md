@@ -39,3 +39,17 @@ Downloads the Poly Haven rock scans listed in `build-rocks.ts` (`ROCKS`, 1K glTF
 - Sources with `pebbleTriangles` also get a very low-poly `<name>_pebble` copy for small scattered stones.
 
 The vegetation system loads `rocks.glb` next to `nature.glb`; content layers refer to rocks by node name.
+
+## Item props
+
+```sh
+pnpm --filter @nearshore/tools-assets props
+```
+
+Downloads the Poly Haven prop scans listed in `build-props.ts` (`PROPS`, 1K glTF) into `tools/assets/.cache/models/` and writes `apps/client/public/assets/props/props.glb`:
+
+- One root node per prop, named after its Poly Haven id (`metal_jerrycan`, `crowbar_01`, …), with all sub-meshes baked in.
+- **Real-world size** (meters), centered on x/z, resting on y = 0. `rotate` lays long props (crowbar, wrench) down the way they rest on the ground.
+- Simplified to a triangle budget, textures 512px WebP, geometry meshopt-compressed.
+
+Item definitions (`packages/content/src/defs/items.ts`) refer to props by node name; `proc_*` models are procedural props built by the client (`apps/client/src/world/props.ts`) for items with no fitting CC0 model.
