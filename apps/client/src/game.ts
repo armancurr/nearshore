@@ -45,6 +45,7 @@ import { createEscapes } from './escape/escapes.ts';
 import { createMap } from './hud/map.ts';
 import { createNearshoreShip } from './world/nearshore-ship.ts';
 import { createPlaces } from './world/places.ts';
+import { createScanMaterials, createShore } from './world/scans.ts';
 
 /** Fixed movement step (the render loop interpolates between steps); one input each. */
 const STEP = CHARACTER_STEP;
@@ -164,7 +165,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   });
   const plantCount = vegetation.reduce((n, v) => n + v.instanceCount, 0);
   scene.add(createPiers(world.marinas, marinaModels));
-  const placesView = createPlaces(world.places, palette, itemModels, rockModels);
+  const scans = createScanMaterials(palette);
+  const placesView = createPlaces(world.places, palette, itemModels, rockModels, scans);
+  scene.add(createShore(world.shore, rockModels, scans));
   scene.add(placesView.group);
   const boats = createBoats(world.marinas, marinaModels, archipelago);
   scene.add(boats.group);
@@ -334,6 +337,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           player.yaw = p.yaw;
           player.pitch = -0.1;
         },
+        /** Lagoon rocks and driftwood (world positions). */
+        shore: () => world.shore.map((p) => ({ model: p.model, look: p.look, x: p.x, y: p.y, z: p.z })),
         /** Stand by loot spot `spot` of place `index`, looking at it. */
         toLoot: (index = 0, spot = 0) => {
           const p = world.places[index];

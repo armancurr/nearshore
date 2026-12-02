@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { generateArchipelago } from './archipelago.ts';
+import { planShore, SHORE } from './shore.ts';
+import { SEA_LEVEL } from './terrain.ts';
+
+describe('shore dressing', () => {
+  for (const seed of [1, 2, 3]) {
+    const archipelago = generateArchipelago(seed);
+    const shore = planShore(archipelago, []);
+
+    it(`rings each lagoon with rocks and washes up driftwood (seed ${seed})`, () => {
+      const lagoons = archipelago.islands.filter((i) => i.terrain.sites.lagoon);
+      const rocks = shore.pieces.filter((p) => p.look === 'rock');
+      const logs = shore.pieces.filter((p) => p.look === 'driftwood');
+      expect(rocks.length).toBeGreaterThan(lagoons.length * 8);
+      expect(logs.length).toBeGreaterThan(archipelago.islands.length * 3);
+      // Big rocks are solid, small ones aren't.
+      expect(shore.cylinders.length).toBe(rocks.filter((r) => r.scale[0] >= SHORE.solidFrom).length);
+      for (const log of logs) expect(archipelago.heightAt(log.x, log.z)).toBeGreaterThan(SEA_LEVEL + 0.2);
+    });
+
+    it(`is the same for the same seed (seed ${seed})`, () => {
+      expect(planShore(generateArchipelago(seed), [])).toEqual(shore);
+    });
+  }
+
+  it('keeps clear of what it should avoid', () => {
+    const archipelago = generateArchipelago(1);
+    const lagoon = archipelago.islands.find((i) => i.terrain.sites.lagoon)!.terrain.sites.lagoon!;
+    const avoid = [{ x: lagoon.x, z: lagoon.z, radius: 400 }];
+    const near = planShore(archipelago, avoid).pieces.filter((p) => Math.hypot(p.x - lagoon.x, p.z - lagoon.z) < 400);
+    expect(near).toEqual([]);
+  });
+});

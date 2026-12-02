@@ -51,6 +51,8 @@ export const ROCKS: RockSource[] = [
   { id: 'rock_face_02', triangles: 4000 },
   { id: 'mountainside', triangles: 4000 },
   { id: 'rock_07', triangles: 2400 },
+  // Driftwood on the beaches and lagoon shores (it's wood, but it's dressed like the rocks).
+  { id: 'dead_tree_trunk_02', triangles: 1800 },
 ];
 
 const OUT = resolve(import.meta.dirname, '../../apps/client/public/assets/rocks/rocks.glb');

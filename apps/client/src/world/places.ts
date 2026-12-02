@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { BUNKER, CRATE, OUTPOST, PLACE_KINDS, PLACE_STEP, RANGER_HUT, ROCK_SHELTER, type Place } from '@nearshore/sim';
 import type { Palette } from '../theme/palette.ts';
 import type { ItemModels } from './props.ts';
-import { applyRecolor } from './recolor.ts';
 import { createSiteKit, type SiteKit } from './site-kit.ts';
+import type { ScanMaterials } from './scans.ts';
 import type { NatureModels } from './vegetation.ts';
 
 /**
@@ -182,7 +182,7 @@ function bunker(kit: SiteKit) {
 function rockShelter(
   place: Place,
   rocks: NatureModels,
-  material: (source: THREE.MeshStandardMaterial) => THREE.MeshStandardMaterial,
+  material: ScanMaterials,
   palette: Palette,
 ): THREE.Group {
   const group = new THREE.Group();
@@ -229,23 +229,10 @@ const FILL = { intensity: 6, distance: 9, fade: 4 } as const;
  * which keeps one soft fill light inside whichever building the player is in
  * (sunlight and sky light don't get past the walls).
  */
-export function createPlaces(places: readonly Place[], palette: Palette, props: ItemModels, rocks: NatureModels) {
+export function createPlaces(places: readonly Place[], palette: Palette, props: ItemModels, rocks: NatureModels, scans: ScanMaterials) {
   const root = new THREE.Group();
   root.name = 'places';
   const crateSize = new Map<string, THREE.Vector3>();
-  // Rock scans keep their texture, gradient-mapped onto the palette like the boulders.
-  const rockMaterials = new Map<THREE.Material, THREE.MeshStandardMaterial>();
-  const rockMaterial = (source: THREE.MeshStandardMaterial) => {
-    let m = rockMaterials.get(source);
-    if (!m) {
-      m = source.clone();
-      m.vertexColors = false;
-      m.color.set(1, 1, 1);
-      applyRecolor(m, palette.vegetation.rock);
-      rockMaterials.set(source, m);
-    }
-    return m;
-  };
   for (const place of places) {
     const kit = createSiteKit({ ...place, spots: [] }, palette, props, `place:${place.id}`);
     const [hx, hz] = PLACE_KINDS[place.kind].half;
@@ -258,7 +245,7 @@ export function createPlaces(places: readonly Place[], palette: Palette, props: 
     if (place.kind === 'ranger_hut') rangerHut(kit);
     else if (place.kind === 'outpost') outpost(kit);
     else if (place.kind === 'bunker') bunker(kit);
-    else root.add(rockShelter(place, rocks, rockMaterial, palette));
+    else root.add(rockShelter(place, rocks, scans, palette));
     const group = kit.finishStatic();
     // Crates: the scan for its kind, scaled to the collider.
     for (const spot of place.loot) {
