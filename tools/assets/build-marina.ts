@@ -133,5 +133,110 @@ async function loadBoat(io: Awaited<ReturnType<typeof packIO>>): Promise<Documen
   return doc;
 }
 
+/**
+ * The other vehicles, from the Objaverse mirror of Sketchfab (CC-BY 4.0):
+ * each is scaled to real size, turned to face −z, centered on x/z, and
+ * stood with `floor` (a fraction of its height above the lowest point) at
+ * y = 0: the waterline for the jet ski, the tires' contact for the bike.
+ */
+interface VehicleSource {
+  readonly name: string;
+  readonly url: string;
+  /** Length after scaling, meters (along the long axis). */
+  readonly length: number;
+  /** Turn about y after the source's own transforms, degrees. */
+  readonly turn: number;
+  readonly floor: number;
+  /** Nodes to leave out (a display floor). */
+  readonly skip?: RegExp;
+  /** Overrides for glossy sources that read as plastic toys. */
+  readonly roughness?: number;
+  /** Simplify to about this many triangles. */
+  readonly triangles?: number;
+  /** Undo a small yaw the source's root mesh node carries, degrees. */
+  readonly unYaw?: number;
+}
+
+const VEHICLES: VehicleSource[] = [
+  {
+    // "Jetski" by cm21.
+    name: 'jet_ski',
+    url: 'https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-129/d011473f3ea64da28bdc194013480610.glb',
+    length: 3.2,
+    turn: 90,
+    floor: 0.24,
+    roughness: 0.38,
+    triangles: 9000,
+  },
+  {
+    // "Dirt Bike" by KobieCaestecker: a weathered scrambler.
+    name: 'dirt_bike',
+    url: 'https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-048/792295f9b1c347a09d776edab55f997e.glb',
+    length: 2.1,
+    turn: 90,
+    floor: 0,
+    skip: /floor/i,
+    unYaw: -4.7,
+  },
+];
+
+const turnY = (deg: number) => {
+  const r = (deg * Math.PI) / 180;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
+  return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1];
+};
+
+async function loadVehicle(io: Awaited<ReturnType<typeof packIO>>, v: VehicleSource): Promise<Document> {
+  const file = await download(v.url, join(CACHE, 'objaverse', `${v.name}.glb`));
+  const doc = await io.read(file);
+  await doc.transform(weld());
+  const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0]!;
+  const nodes = doc
+    .getRoot()
+    .listNodes()
+    .filter((n) => n.getMesh() && !(v.skip && v.skip.test(n.getName())) && !(v.skip && n.getParentNode() && v.skip.test(n.getParentNode()!.getName())));
+  // Measure first, at the source's scale, to find the scale for the real length.
+  const probe = bakeNodes(doc, nodes, 'probe', turnY(v.turn + (v.unYaw ?? 0)));
+  const probeNode = doc.createNode('probe').setMesh(probe);
+  const pb = getBounds(probeNode);
+  const s = v.length / Math.max(pb.max[0] - pb.min[0], pb.max[2] - pb.min[2]);
+  probeNode.dispose();
+  probe.listPrimitives().forEach((p) => p.dispose());
+  probe.dispose();
+
+  const mesh = bakeNodes(doc, nodes, v.name, multiply(scale(s), turnY(v.turn + (v.unYaw ?? 0))));
+  if (v.triangles !== undefined) {
+    const before = mesh.listPrimitives().reduce((n, p) => n + triangleCountOf(p), 0);
+    for (const prim of mesh.listPrimitives()) simplify(prim, Math.round((v.triangles * triangleCountOf(prim)) / before));
+  }
+  const root = doc.createNode(v.name).setMesh(mesh);
+  const { min, max } = getBounds(root);
+  transformMesh(mesh, translate(-(min[0] + max[0]) / 2, -(min[1] + (max[1] - min[1]) * v.floor), -(min[2] + max[2]) / 2));
+  if (v.roughness !== undefined) for (const prim of mesh.listPrimitives()) prim.getMaterial()?.setRoughnessFactor(v.roughness).setMetallicFactor(0);
+  const b = getBounds(root);
+  // The highest point (handlebars) sits toward the front: check the turn put the front at −z.
+  let top = { y: -Infinity, z: 0 };
+  for (const prim of mesh.listPrimitives()) {
+    const pos = prim.getAttribute('POSITION')!;
+    const e = [0, 0, 0];
+    for (let i = 0; i < pos.getCount(); i++) {
+      pos.getElement(i, e);
+      if (e[1]! > top.y) top = { y: e[1]!, z: e[2]! };
+    }
+  }
+  console.log(
+    `${v.name.padEnd(12)} ${mesh.listPrimitives().reduce((n, p) => n + triangleCountOf(p), 0)} tris, ` +
+      `${(b.max[0] - b.min[0]).toFixed(2)} × ${(b.max[1] - b.min[1]).toFixed(2)} × ${(b.max[2] - b.min[2]).toFixed(2)} m, ` +
+      `y ${b.min[1].toFixed(2)}..${b.max[1].toFixed(2)}, highest point at z ${top.z.toFixed(2)}`,
+  );
+  for (const node of doc.getRoot().listNodes()) if (node !== root) node.dispose();
+  for (const other of doc.getRoot().listScenes()) for (const child of other.listChildren()) other.removeChild(child);
+  scene.addChild(root);
+  return doc;
+}
+
 const io = await packIO();
-await writePack(io, [await loadPier(io), await loadBoat(io)], OUT, 1024);
+const docs = [await loadPier(io), await loadBoat(io)];
+for (const v of VEHICLES) docs.push(await loadVehicle(io, v));
+await writePack(io, docs, OUT, 1024);

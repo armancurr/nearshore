@@ -1,4 +1,5 @@
 import { createCollisionWorld, type CollisionWorld, type StaticBox, type StaticCylinder } from './collision.ts';
+import { parkBike, type BikeState } from './bike.ts';
 import { planMarina, type MarinaLayout } from './marina.ts';
 import { createRng } from './rng.ts';
 import { deriveSeed } from './noise.ts';
@@ -53,6 +54,8 @@ export interface Marina {
   /** Index into `archipelago.islands`. */
   readonly island: number;
   readonly layout: MarinaLayout;
+  /** The island's dirt bike, parked at the top of the beach by the pier. */
+  readonly bike: BikeState | null;
 }
 
 /** Beach trailheads, each facing up its trail: where players land. */
@@ -118,7 +121,7 @@ export function createMatchWorld(
   const marinas: Marina[] = [];
   for (const island of archipelago.islands) {
     const layout = planMarina(island.terrain);
-    if (layout) marinas.push({ island: island.index, layout });
+    if (layout) marinas.push({ island: island.index, layout, bike: parkBike(island.terrain, layout, spawnPoints(island.terrain)) });
   }
   // Places keep away from the escape pads (all slots, used or not), piers, trailheads and the wreck's boardwalk.
   const avoid: Clearing[] = [];
@@ -127,7 +130,10 @@ export function createMatchWorld(
     const lagoon = island.terrain.sites.lagoon;
     if (lagoon) avoid.push({ x: lagoon.shore.x, z: lagoon.shore.z, radius: 12 });
   }
-  for (const m of marinas) avoid.push({ x: m.layout.foot.x, z: m.layout.foot.z, radius: 10 });
+  for (const m of marinas) {
+    avoid.push({ x: m.layout.foot.x, z: m.layout.foot.z, radius: 10 });
+    if (m.bike) avoid.push({ x: m.bike.x, z: m.bike.z, radius: 3 });
+  }
   const places = planPlaces(archipelago, avoid);
 
   const spawns: SpawnPoint[] = [];
@@ -141,6 +147,8 @@ export function createMatchWorld(
     const mine = spawnPoints(island.terrain);
     const cleared = [...mine.map((s) => ({ x: s.x, z: s.z, radius: 4 })), ...siteClearings(island.terrain)];
     if (layout) cleared.push({ x: layout.foot.x - layout.dirX * 3, z: layout.foot.z - layout.dirZ * 3, radius: 6 });
+    const bike = marinas.find((m) => m.island === island.index)?.bike;
+    if (bike) cleared.push({ x: bike.x, z: bike.z, radius: 3.5 });
     for (const p of places) {
       if (p.island !== island.index) continue;
       const [hx, hz] = PLACE_KINDS[p.kind].half;

@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { generateArchipelago } from './archipelago.ts';
-import { boatFits, createBoat, disembarkPoint, stepBoat, BOAT } from './boat.ts';
+import { boatFits, createBoat, disembarkPoint, stepBoat, BOAT, JET_SKI } from './boat.ts';
 import { supportHeight } from './character.ts';
-import { MARINA, shallowestUnder } from './marina.ts';
+import { JET_SKI_HULL, MARINA, shallowestUnder } from './marina.ts';
 import { createMatchWorld } from './match-world.ts';
 import { SEA_LEVEL } from './terrain.ts';
 
 const sets = [{ id: 'jungle', layers: [] }];
+const MARINA_BOAT_BEAM = BOAT.beam;
 
 describe('marinas', () => {
   for (const seed of [1, 2, 3]) {
@@ -18,6 +19,14 @@ describe('marinas', () => {
         const { berth } = layout;
         expect(shallowestUnder(world.archipelago, berth.x, berth.z, layout.dirX, layout.dirZ)).toBeGreaterThanOrEqual(MARINA.berthDepth);
         expect(boatFits(world.collision, berth.x, berth.z, berth.yaw)).toBe(true);
+        // The jet ski floats free too, clear of the boat.
+        const ski = layout.jetSki;
+        expect(ski).not.toBeNull();
+        if (ski) {
+          expect(boatFits(world.collision, ski.x, ski.z, ski.yaw, JET_SKI)).toBe(true);
+          expect(shallowestUnder(world.archipelago, ski.x, ski.z, layout.dirX, layout.dirZ, JET_SKI_HULL)).toBeGreaterThan(JET_SKI.minDepth);
+          expect(Math.hypot(ski.x - berth.x, ski.z - berth.z)).toBeGreaterThan((MARINA_BOAT_BEAM + JET_SKI_HULL.beam) / 2 + 0.5);
+        }
         // The deck is above the ground everywhere past the ramp.
         for (const s of layout.sections) if (s.kind !== 'ramp') expect(world.archipelago.heightAt(s.x, s.z)).toBeLessThan(s.y - 0.8);
       }
@@ -79,5 +88,18 @@ describe('boats', () => {
   test('stepping off at sea puts you in the water', () => {
     const far = createBoat(moored.x + layout.dirX * 120, moored.z + layout.dirZ * 120, moored.yaw);
     expect(disembarkPoint(world.collision, far).y).toBeLessThan(SEA_LEVEL);
+  });
+
+  test('the jet ski is quicker and turns tighter than the boat', () => {
+    const ski = layout.jetSki!;
+    const run = (hull: typeof BOAT, steer: number, seconds: number) => {
+      let b = createBoat(ski.x, ski.z, ski.yaw);
+      for (let i = 0; i < 60 * seconds; i++) b = stepBoat(world.collision, b, { throttle: 1, steer }, dt, 1, hull);
+      return b;
+    };
+    expect(run(JET_SKI, 0, 3).speed).toBeGreaterThan(run(BOAT, 0, 3).speed * 1.5);
+    expect(run(JET_SKI, 0, 6).speed).toBeGreaterThan(JET_SKI.maxSpeed * 0.9);
+    // Hard over from rest for two seconds: the ski has swung further.
+    expect(Math.abs(run(JET_SKI, 1, 2).yaw - ski.yaw)).toBeGreaterThan(Math.abs(run(BOAT, 1, 2).yaw - ski.yaw));
   });
 });

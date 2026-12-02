@@ -36,7 +36,7 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Smaller trees.glb (8.6 MB): 512 px bark, shared leaf atlases, KTX2.
 - Leaf litter, fallen logs (Poly Haven `dead_tree_trunk`) and stumps (`tree_stump_01`/`02`) on the forest floor.
 - Boats online: boat state on the Match DO (driver seat, inputs like the character), and remote players seen at the helm.
-- Boat feel: a driver figure at the helm, engine sound tied to throttle, bow spray and a foam wake, a first-person helm view as an option, collision with other boats and swimmers.
+- Boat feel: engine sound tied to throttle, bow spray and a foam wake, a first-person helm view as an option, collision with other boats and swimmers.
 - Pier ladders (climb out of the water onto the deck) and mooring ropes that tie the boat when it's at its berth.
 - Hide the "TENEDOS" name on the boat's hull texture (or paint a name per island).
 - The Nearshore: a proper model (search CC0 / CC-BY sci-fi ships), its shadow sweeping over the islands, engine hum as it passes
@@ -45,3 +45,4 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Real tunnel caves that go into a hill (needs holes in the terrain heightmap, or mesh terrain pieces); rock shelters stand in for now.
 - Wildlife (2026-12-02: "Animals will be done later"): which animals and how dangerous, still to decide.
 - Weather: swimming harder in a rough sea (needs the server to know the match clock to stay in step), thunder and rain sound (no audio yet), wind as its own weather (gusts pushing boats and the balloon), wet ground darkening, rain ripples on the sea.
+- Vehicles: a real character model for riders (today a grey-box capsule figure), bike wheels split from the frame so they spin and the fork steers, a speedboat as a faster third craft, fuel for every engine, bikes and jet skis online, vehicle markers on the map, dust trails and tire marks, a crash (thrown off) when a bike hits a tree fast.

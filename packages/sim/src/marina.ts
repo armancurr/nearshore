@@ -40,6 +40,14 @@ export const MARINA = {
 /** The marina's boat (tools/assets/build-marina.ts `fishing_boat`): about 6.2 × 2.5 m, 0.67 m draft. */
 export const MARINA_BOAT = { length: 6.2, beam: 2.5, draft: 0.67 } as const;
 
+/** The marina's jet ski (tools/assets/build-marina.ts `jet_ski`): 3.2 × 1.2 m, 0.26 m below the waterline. */
+export const JET_SKI_HULL = { length: 3.2, beam: 1.2, draft: 0.3 } as const;
+/** Water under a moored jet ski at least this deep. */
+const JET_SKI_BERTH_DEPTH = 0.8;
+
+type HullSize = { readonly length: number; readonly beam: number };
+type Berth = { readonly x: number; readonly z: number; readonly yaw: number };
+
 export type PierSectionKind = 'ramp' | 'mid' | 'mid_b' | 'end';
 
 export interface PierSection {
@@ -62,7 +70,9 @@ export interface MarinaLayout {
   /** Deck and ramp colliders. */
   readonly boxes: readonly StaticBox[];
   /** Where the boat is moored: alongside the end, bow out to sea. Yaw in the camera convention (0 faces −z). */
-  readonly berth: { readonly x: number; readonly z: number; readonly yaw: number };
+  readonly berth: Berth;
+  /** Where the jet ski is moored: across the pier from the boat, or off the end. Null if the water there is too shallow. */
+  readonly jetSki: Berth | null;
   /** The far end of the deck, world space (for map markers and prompts). */
   readonly end: Vec3;
 }
@@ -145,14 +155,22 @@ function layoutPier(foot: Vec3, dx: number, dz: number, mids: number, side: 1 | 
     sections,
     boxes,
     berth: { x: berth.x, z: berth.z, yaw: Math.atan2(-dx, -dz) },
+    jetSki: null,
     end: { x: end.x, y: deck, z: end.z },
   };
 }
 
 /** Shallowest water under a boat at (x, z) facing along (dx, dz), sampled along its length and beam. */
-export function shallowestUnder(terrain: Pick<Terrain, 'heightAt'>, x: number, z: number, dx: number, dz: number): number {
+export function shallowestUnder(
+  terrain: Pick<Terrain, 'heightAt'>,
+  x: number,
+  z: number,
+  dx: number,
+  dz: number,
+  hull: HullSize = MARINA_BOAT,
+): number {
   let depth = Infinity;
-  const { length, beam } = MARINA_BOAT;
+  const { length, beam } = hull;
   for (const u of [-0.5, -0.25, 0, 0.25, 0.5]) {
     for (const v of [-0.5, 0, 0.5]) {
       const px = x + dx * u * length + dz * v * beam;
@@ -207,5 +225,26 @@ export function planMarina(terrain: Terrain): MarinaLayout | null {
       break;
     }
   }
-  return best?.layout ?? null;
+  return best ? { ...best.layout, jetSki: jetSkiBerth(terrain, best.layout) } : null;
+}
+
+/** The jet ski ties up across the pier end from the boat, or, if that's too shallow, just off the end. */
+function jetSkiBerth(terrain: Terrain, layout: MarinaLayout): Berth | null {
+  const { dirX: dx, dirZ: dz, end, berth } = layout;
+  const yaw = Math.atan2(-dx, -dz);
+  // The boat's side of the pier, as a unit vector across it.
+  const ox = berth.x - (end.x - dx * (MARINA_BOAT.length / 2 + 0.3));
+  const oz = berth.z - (end.z - dz * (MARINA_BOAT.length / 2 + 0.3));
+  const len = Math.hypot(ox, oz) || 1;
+  const across = MARINA.halfWidth + MARINA.berthGap + JET_SKI_HULL.beam / 2;
+  const back = JET_SKI_HULL.length / 2 + 0.6;
+  const candidates = [
+    { x: end.x - dx * back - (ox / len) * across, z: end.z - dz * back - (oz / len) * across },
+    { x: end.x - dx * (back + 2.5) - (ox / len) * across, z: end.z - dz * (back + 2.5) - (oz / len) * across },
+    { x: end.x + dx * (JET_SKI_HULL.length / 2 + 1.2), z: end.z + dz * (JET_SKI_HULL.length / 2 + 1.2) },
+  ];
+  for (const c of candidates) {
+    if (shallowestUnder(terrain, c.x, c.z, dx, dz, JET_SKI_HULL) >= JET_SKI_BERTH_DEPTH) return { ...c, yaw };
+  }
+  return null;
 }

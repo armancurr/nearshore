@@ -65,7 +65,9 @@ Item definitions (`packages/content/src/defs/items.ts`) refer to props by node n
 pnpm --filter @nearshore/tools-assets marina
 ```
 
-Writes `apps/client/public/assets/marina/marina.glb` from Poly Haven's `modular_wooden_pier` (CC0) and the "Fisher boat" by Batuhan13 (CC BY 4.0, downloaded from the Objaverse mirror of Sketchfab into `.cache/objaverse/`):
+Writes `apps/client/public/assets/marina/marina.glb` from Poly Haven's `modular_wooden_pier` (CC0), the "Fisher boat" by Batuhan13, the "Jetski" by cm21 and the "Dirt Bike" by KobieCaestecker (all CC BY 4.0, downloaded from the Objaverse mirror of Sketchfab into `.cache/objaverse/`):
 
 - `pier_mid`, `pier_mid_b`, `pier_end`, `pier_ramp`: pier sections centered on their footprints, deck at y = 0, running along z (sea end toward +z). Section spacing and the ramp's drop are in `MARINA` (`packages/sim/src/marina.ts`); change both together.
 - `fishing_boat`: scaled to 6.2 m, bow toward −z, origin on the waterline (`BOAT_WATERLINE`). Hull size and draft are in `MARINA_BOAT`.
+- `jet_ski`: scaled to 3.2 m, simplified to 9k triangles, bow toward −z, origin on the waterline (`floor` in `VEHICLES`). Hull size is `JET_SKI_HULL`.
+- `dirt_bike`: scaled to 2.1 m, front toward −z, tires on y = 0. Its size and wheelbase are in `BIKE` (`packages/sim/src/bike.ts`). The build prints where each vehicle's highest point is (the handlebars, toward −z) to check the turn.

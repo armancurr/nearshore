@@ -96,7 +96,8 @@ Re-plan 2026-12-02: build the world solo first (map, escapes, the Nearshore, wor
 
 ## Phase 11 — Vehicles
 
-- [ ] Boats, fuel, sea hazards
+- [x] Jet skis and dirt bikes (2026-12-02): every marina also moors a jet ski (across the pier from the old motorboat, or off the end), and every island parks a weathered dirt bike beside the beach trailhead nearest its pier (`sim/bike.ts` `parkBike`). The jet ski is a second `Hull` on the boat physics (`JET_SKI`: quicker, faster, tighter, shallower); the bike is its own kinematic controller (`stepBike`: bicycle steering that tightens when slow, hills slow it climbing and speed it down, slides along trunks and walls, stops at ground over 36° and water over 0.6 m, leaves the ground over crests, paddle-turns when stopped). One `createVehicles` drives them all on the client, with a grey-box rider on whatever you drive and a chase camera per kind
+- [ ] Boats need fuel; sea hazards
 - [ ] Rideable horses
 
 ## Phase 12 — Multiplayer (parked from Phase 4)
