@@ -12,3 +12,8 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Serve GLBs from R2 behind the CDN with hashed names (§6.3) instead of `public/`.
 - Wind-matched shadows for foliage (custom depth material with the sway).
 - Free tier of the nature kit lacks palms/tropical plants; check the Pro tier or other CC0 packs for a more tropical jungle.
+- Terrain textures as KTX2/Basis array textures (today 5 MB of WebP, ~56 MB of GPU memory decoded) and served from R2.
+- Terrain LOD: lower-resolution chunks in the distance (today 820k terrain triangles, culled per 64 m chunk).
+- Realistic vegetation to match the terrain: the stylized grass clumps and faceted boulders stand out next to the photo ground; look for CC0 realistic grass cards, ferns and rocks.
+- Trail details: wooden steps or signposts at trailheads and junctions, ruts and puddles, trail-side rocks.
+- Distant-terrain look: macro color texture or satellite-style albedo so the island reads well from the summit and from boats.

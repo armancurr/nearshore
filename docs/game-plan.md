@@ -5,7 +5,7 @@
 ## 1. Concept
 
 - **Genre:** Multiplayer survival / escape race
-- **View:** First-person, low-poly art style
+- **View:** First-person, realistic-leaning look (as realistic as a web game can be without overloading the hardware)
 - **Players:** Up to 8 per match, solo (no teams)
 - **Match length:** 30 minutes (may extend later)
 - **Win condition:** Be the **only** player to escape the globe.
@@ -24,13 +24,15 @@ Every escape method on the islands is just a way to reach the Nearshore. The fir
 - **One handcrafted island template**, varied per island:
   - Noise-based terrain height changes
   - Random vegetation scatter
+  - Trails: rough dirt roads from beach trailheads up to the summit and the other peaks
   - Escape sites placed in **slots** (summit, cliff, lagoon, waterfall, cave, canopy, sinkhole, offshore)
 - Ocean between islands; travel by **boat**, which needs **fuel**
 - Mood: an ending world, with ash, cracked ground and distant tremors
 
 ### 3.1 Art Direction & Consistency
 
-- **One low-poly style for the whole game.** Every building, prop, vehicle and structure must look like it belongs to the same world: same polygon density, same flat/gradient shading approach, same proportions.
+- **One realistic-leaning look for the whole game** (changed from low-poly on 2026-12-02). Terrain is an eroded heightmap with smooth shading and photo-scanned PBR ground textures (sand, grass, forest floor, rock, trail) blended by height; lighting is physically based. Realism is capped by the web budget: it has to run smoothly on a mid-range laptop GPU.
+- Every building, prop, vehicle and structure must still look like it belongs to the same world: similar level of detail, shading and proportions. When choosing new packs, prefer the most realistic CC0 option that fits the budget. The Quaternius vegetation stays for now and is checked against the realistic terrain.
 - **Buildings and structures** (houses, research labs, stations, silos, bunkers, rigs) come from a **small number of matching packs**, ideally one family per category, so the world reads as one place. See §8 Asset Sourcing.
 - **Vegetation may vary per island** (e.g. jungle island vs. rocky island vs. mangrove island), but all vegetation must share the same rendering treatment: same shading model, same wind-sway shader, same LOD and fog behavior, so the islands differ in *species* and not in *look*.
 - **Colors are not final.** Sky, water, terrain and foliage palettes will be decided later. Build everything so color can be changed centrally:
@@ -276,11 +278,12 @@ Schema changes go through versioned migrations in `supabase/migrations/`.
 **Process**
 1. Search the preferred sources below (CC0 first).
 2. Check the license on the asset's own page and record it in `assets/CREDITS.md` (source, author, license, URL).
-3. Check style consistency against the existing set (polycount, shading, proportions) before adding it.
+3. Check style consistency against the existing set and the realistic terrain (detail level, shading, proportions) before adding it.
 4. Convert to optimized GLB with `gltf-transform` and store it in R2 / `public/assets`.
 
 **Preferred sources (in order)**
-1. **Quaternius** (CC0, glTF available): main style anchor
+1. **Poly Haven**, **ambientCG** (CC0): PBR ground and material textures (terrain layers)
+1. **Quaternius** (CC0, glTF available): current model source (stylized; reassess against the realistic terrain)
 2. **KayKit / Kay Lousberg** (CC0)
 3. **Kenney** (CC0)
 4. **Poly Pizza** (filter by CC0 / CC-BY, GLB)
@@ -297,7 +300,7 @@ Schema changes go through versioned migrations in `supabase/migrations/`.
 | Players / characters | Quaternius character packs + **Universal Animation Library** | CC0 (confirm) |
 | Hyena, komodo dragon, vulture | No confirmed free CC0 source yet; search Poly Pizza and Sketchfab next. Fallbacks: adapt a Quaternius base animal (e.g. dog/wolf → hyena), or a low-cost paid model if nothing fits. | TBD |
 
-Mixing packs from different creators is a consistency risk. Quaternius is the anchor style; anything from another source is checked against it side by side before it goes in.
+Mixing packs from different creators is a consistency risk. Anything new is checked side by side against the terrain and the existing models before it goes in.
 
 ## 9. Repo Structure
 
@@ -336,7 +339,7 @@ nearshore/
 
 ### Phase 1 — Walk the Island (1–2 weeks)
 - Input layer (pointer lock, keyboard, gamepad, action mapping) and first-person controller (walk, sprint, jump, look), Rapier physics
-- One island: heightmap terrain, water plane, instanced vegetation from the Stylized Nature MegaKit, fog
+- One island: eroded heightmap terrain with PBR ground textures, trails from the beach to the peaks, water plane, instanced vegetation from the Stylized Nature MegaKit, fog
 - Day/night cycle on a 30-minute match clock
 - **Done when:** you can explore a dense island from dawn to night
 

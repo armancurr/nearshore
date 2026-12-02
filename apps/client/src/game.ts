@@ -8,7 +8,7 @@ import { PlayerController } from './player/controller.ts';
 import type { Hud } from './hud/hud.ts';
 import { palette } from './theme/palette.ts';
 import { createSky } from './world/sky.ts';
-import { createTerrainMesh } from './world/terrain.ts';
+import { createTerrainMesh, loadTerrainTextures } from './world/terrain.ts';
 import { buildVegetation, loadNatureModels } from './world/vegetation.ts';
 import { createWater } from './world/water.ts';
 
@@ -56,20 +56,25 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const sky = createSky(scene, palette);
   const water = createWater(palette);
   scene.add(water.mesh);
-  scene.add(createTerrainMesh(terrain, palette));
 
-  hud.setLoading('Loading vegetation…');
+  hud.setLoading('Loading terrain and vegetation…');
+  const [terrainTextures, natureModels] = await Promise.all([
+    loadTerrainTextures(renderer),
+    loadNatureModels(),
+  ]);
+  scene.add(createTerrainMesh(terrain, terrainTextures, palette));
+
   const set = content.vegetationSets.find((s) => s.id === 'jungle');
   if (!set) throw new Error('vegetation set "jungle" missing from content');
-  const vegetation = buildVegetation(terrain, set, await loadNatureModels(), palette, {
+  const vegetation = buildVegetation(terrain, set, natureModels, palette, {
     clearings: [{ x: spawn.x, z: spawn.z, radius: 3 }],
   });
   scene.add(vegetation.group);
 
   hud.setLoading('Starting physics…');
   const physics = await createPhysics(terrain, vegetation.solids);
-  // Face the middle of the island.
-  const player = new PlayerController(physics, spawn, Math.atan2(spawn.x, spawn.z));
+  // Spawn on a beach trailhead, facing up the trail.
+  const player = new PlayerController(physics, spawn, spawn.yaw);
 
   const input = new InputManager(canvas);
   canvas.addEventListener('click', () => void input.requestPointerLock());
@@ -94,6 +99,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       nearshore: {
         terrain,
         player,
+        scene,
         teleport: (x: number, z: number, yaw = player.yaw, pitch = 0) => {
           player.teleport({ x, y: terrain.heightAt(x, z), z });
           player.yaw = yaw;

@@ -8,7 +8,7 @@
 
 ---
 
-Nearshore is a first-person multiplayer survival race for up to 8 players, in a low-poly style. The colony world is collapsing. One rescue ship, the **Nearshore**, is still in orbit with **one empty seat**, and it leaves as soon as someone docks.
+Nearshore is a first-person multiplayer survival race for up to 8 players, with a realistic-leaning look. The colony world is collapsing. One rescue ship, the **Nearshore**, is still in orbit with **one empty seat**, and it leaves as soon as someone docks.
 
 Players spread across 8 jungle islands and have 30 minutes to scavenge parts, find repair guides, fix a broken escape route (space station, silo, sunken pod, sky tether, and others) and launch. Wildlife hunts them along the way, and rivals can knock them out, loot them and sabotage their repairs. The first player to dock wins. Everyone else goes down with the world.
 

@@ -23,6 +23,8 @@ Phases from [docs/game-plan.md §10](docs/game-plan.md#10-build-plan-fast-phased
 - [x] Input layer (pointer lock, keyboard, gamepad, action mapping) — `apps/client/src/input/`
 - [x] First-person controller with Rapier (walk, sprint, jump, look, swim) — movement rules in `sim/movement.ts`
 - [x] Heightmap terrain (seeded, deterministic `sim/terrain.ts`), water, fog, tree/rock colliders
+- [x] Realistic terrain pass (art direction changed from low-poly): hydraulic erosion (`sim/erosion.ts`), 1 m heightmap, chunked smooth-shaded mesh with a height-blended splat shader over CC0 photo textures (sand, grass, forest floor, triplanar rock, trail) — `client/world/terrain.ts`, textures built by `tools/assets/build-terrain.ts`
+- [x] Trails: rough dirt roads from beach trailheads to the summit and other peaks, planned with heading-aware A* (switchbacks, grade limits), cut in as a level tread with graded banks — `sim/trails.ts`; vegetation keeps clear via `trailClearance`; players spawn at a trailhead
 - [x] Instanced vegetation from Stylized Nature MegaKit — `content` vegetation set + `sim/scatter.ts`, streamed by distance with shared wind/fade treatment and near-only shadow proxies
 - [x] Day/night cycle on the 30-minute match clock — `sim/day-night.ts` (dawn → day → dusk/night → collapse), sky dome with sun, moon and stars
 

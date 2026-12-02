@@ -36,13 +36,17 @@ export interface Palette {
     underwaterFar: number;
   };
   /** Terrain colors by height/slope band. */
+  /**
+   * Multiplied into the photo ground textures (white = as photographed), per
+   * terrain layer. `seabed` tints sand below sea level.
+   */
   terrain: {
-    seabed: string;
     sand: string;
-    low: string;
-    high: string;
+    grass: string;
+    forest: string;
     rock: string;
-    peak: string;
+    trail: string;
+    seabed: string;
   };
   /** Multiplied into the nature pack's textures; white keeps them as authored. */
   vegetationTint: {
@@ -135,12 +139,12 @@ export const palette: Palette = {
     underwaterFar: 28,
   },
   terrain: {
-    seabed: '#5f6450',
-    sand: '#c8b48a',
-    low: '#5f7a3e',
-    high: '#4b5a34',
-    rock: '#6f6a62',
-    peak: '#8a847b',
+    sand: '#ffffff',
+    grass: '#ffffff',
+    forest: '#ffffff',
+    rock: '#ffffff',
+    trail: '#ffffff',
+    seabed: '#8c9a8a',
   },
   vegetationTint: {
     foliage: '#ffffff',
