@@ -136,3 +136,21 @@ describe('trails', () => {
     }
   });
 });
+
+describe('summit site', () => {
+  const island = generateIsland(1234);
+  const site = island.sites.summit;
+
+  it('is a level pad near the top of the island', () => {
+    const max = island.heights.reduce((m, h) => Math.max(m, h), -Infinity);
+    expect(site.y).toBeGreaterThan(max - 8);
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
+      for (const r of [0, site.radius * 0.5, site.radius * 0.9]) {
+        const x = site.x + Math.cos(a) * r;
+        const z = site.z + Math.sin(a) * r;
+        // Trails may cut a shallow tread across the pad; otherwise it's level.
+        expect(Math.abs(island.heightAt(x, z) - site.y)).toBeLessThan(0.6);
+      }
+    }
+  });
+});

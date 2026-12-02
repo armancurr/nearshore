@@ -47,6 +47,8 @@ export interface IslandParams {
   erosion: ErosionParams;
   thermal: ThermalParams;
   trails: TrailParams;
+  /** Flat pad cut into the summit for the summit escape site (§3 escape slots). */
+  summitPad: { radius: number; blend: number };
 }
 
 export const DEFAULT_ISLAND: IslandParams = {
@@ -63,6 +65,7 @@ export const DEFAULT_ISLAND: IslandParams = {
   erosion: DEFAULT_EROSION,
   thermal: DEFAULT_THERMAL,
   trails: DEFAULT_TRAILS,
+  summitPad: { radius: 17, blend: 16 },
 };
 
 /** The trail distance field is exact up to this far from a trail. */
@@ -73,6 +76,18 @@ export interface Vec3 {
   y: number;
   z: number;
 }
+
+/** A level building site cut into the terrain, where an escape can be placed. */
+export interface SiteSlot {
+  x: number;
+  /** Ground height of the level pad. */
+  y: number;
+  z: number;
+  /** Radius of the level part, in meters. */
+  radius: number;
+}
+
+export type SiteSlotName = 'summit';
 
 export interface Terrain {
   readonly seed: number;
@@ -85,6 +100,8 @@ export interface Terrain {
   readonly origin: number;
   /** Trails from the beaches to the peaks. */
   readonly trails: TrailNetwork;
+  /** Level pads for escape sites, by slot. */
+  readonly sites: Readonly<Record<SiteSlotName, SiteSlot>>;
   /** Per vertex: distance to the nearest trail centerline, capped at TRAIL_DISTANCE_MAX. */
   readonly trailDistance: Float32Array;
   /** Bilinear height at a world position (clamped to the heightmap edge). */
@@ -154,7 +171,11 @@ export function generateIsland(seed: number, params: IslandParams = DEFAULT_ISLA
     }
   }
 
-  // 3. Trails, planned on the uncut ground and then cut in.
+  // 3. A level pad on the summit for its escape site, before the trails, so
+  //    the main trail climbs onto the pad.
+  const summit = flattenPad(heights, res, cellSize, origin, params.summitPad.radius, params.summitPad.blend);
+
+  // 4. Trails, planned on the uncut ground and then cut in.
   const trails = planTrails(
     createGridSampler(heights, res, cellSize, origin),
     size,
@@ -192,12 +213,54 @@ export function generateIsland(seed: number, params: IslandParams = DEFAULT_ISLA
     cellSize,
     origin,
     trails,
+    sites: { summit },
     trailDistance,
     heightAt,
     normalAt,
     slopeAt,
     trailDistanceAt,
   };
+}
+
+/**
+ * Levels a disc around the highest point to the mean height inside it (cuts
+ * the top, fills the shoulders) and eases back into the hillside over `blend`.
+ */
+function flattenPad(
+  heights: Float32Array,
+  res: number,
+  cellSize: number,
+  origin: number,
+  radius: number,
+  blend: number,
+): SiteSlot {
+  let top = 0;
+  for (let i = 1; i < heights.length; i++) if (heights[i]! > heights[top]!) top = i;
+  const x = origin + (top % res) * cellSize;
+  const z = origin + Math.floor(top / res) * cellSize;
+
+  const reach = Math.ceil((radius + blend) / cellSize);
+  const cx = top % res;
+  const cz = Math.floor(top / res);
+  let sum = 0;
+  let count = 0;
+  for (let iz = Math.max(0, cz - reach); iz <= Math.min(res - 1, cz + reach); iz++) {
+    for (let ix = Math.max(0, cx - reach); ix <= Math.min(res - 1, cx + reach); ix++) {
+      if (Math.hypot(ix - cx, iz - cz) * cellSize > radius) continue;
+      sum += heights[iz * res + ix]!;
+      count++;
+    }
+  }
+  const y = sum / Math.max(count, 1);
+  for (let iz = Math.max(0, cz - reach); iz <= Math.min(res - 1, cz + reach); iz++) {
+    for (let ix = Math.max(0, cx - reach); ix <= Math.min(res - 1, cx + reach); ix++) {
+      const d = Math.hypot(ix - cx, iz - cz) * cellSize;
+      const t = smoothstep(radius + blend, radius, d);
+      const i = iz * res + ix;
+      heights[i] = lerp(heights[i]!, y, t);
+    }
+  }
+  return { x, y, z, radius };
 }
 
 /** Noise-based island shape: beach ring, rolling hills, one ridged peak. */

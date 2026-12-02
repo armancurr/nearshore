@@ -140,6 +140,43 @@ export interface Palette {
     dryRoot: string;
     dryTip: string;
   };
+  /** Item props (pickups and the held item). */
+  items: {
+    /** Gradient map for a scanned prop's textures, by item id. */
+    ramps: Record<string, Ramp>;
+    /** Ramp for items not listed in `ramps`. */
+    fallback: Ramp;
+    /** Procedural props: battery case, its label band and terminals, wire spool. */
+    batteryCase: string;
+    batteryLabel: string;
+    terminalPositive: string;
+    terminalNegative: string;
+    wire: string;
+    spool: string;
+    /** Glow on the item under the crosshair. */
+    highlight: string;
+    /** Key light for inventory icons. */
+    iconLight: string;
+    iconAmbient: string;
+  };
+  /** Escape sites (grey-box blockouts until the final art pass). */
+  station: {
+    concrete: string;
+    steel: string;
+    hull: string;
+    hullAccent: string;
+    engine: string;
+    hutWall: string;
+    hutRoof: string;
+    console: string;
+    /** Emissive console screens: broken faults, all fixed. */
+    screen: string;
+    screenFixed: string;
+    /** The control hut's ceiling lamp. */
+    lamp: string;
+    /** Gradient maps for site dressing scans (barrels, crates, generator), by model name. */
+    decor: Record<string, Ramp>;
+  };
   /** Ending-world accents: ash, embers, cracked-ground glow. */
   ash: string;
   ember: string;
@@ -149,6 +186,13 @@ export interface Palette {
     panel: string;
     overlay: string;
     crosshair: string;
+    /** Inventory slot background, its border, and the selected slot's border. */
+    slot: string;
+    slotBorder: string;
+    slotSelected: string;
+    /** Inspect panel: a broken fault's marker, a part you're carrying. */
+    fault: string;
+    have: string;
     ok: string;
     warn: string;
     error: string;
@@ -266,6 +310,45 @@ export const palette: Palette = {
     dryRoot: mix(flora.char, flora.plum, 0.5),
     dryTip: mix(flora.bone, flora.wine, 0.2),
   },
+  items: {
+    ramps: {
+      fuel_can: { dark: flora.char, mid: flora.wine, light: mix(flora.wine, flora.bone, 0.55) },
+      gas_canister: { dark: sky.night, mid: sky.dusk, light: mix(sky.glow, flora.bone, 0.3) },
+      circuit_board: { dark: sky.abyss, mid: mix(sky.dusk, sky.glow, 0.5), light: flora.bone },
+      flashlight: { dark: flora.char, mid: land.clay, light: land.mist },
+      crowbar: { dark: flora.char, mid: mix(flora.wine, flora.plum, 0.4), light: mix(flora.wine, flora.bone, 0.45) },
+    },
+    /** Bare steel. */
+    fallback: { dark: land.slate, mid: mix(land.slate, land.mist, 0.55), light: flora.bone },
+    batteryCase: mix(flora.char, land.slate, 0.4),
+    batteryLabel: sky.glow,
+    terminalPositive: flora.wine,
+    terminalNegative: flora.char,
+    wire: mix(land.clay, flora.wine, 0.5),
+    spool: mix(land.clay, land.mist, 0.35),
+    highlight: mix(sky.glow, flora.bone, 0.4),
+    iconLight: flora.bone,
+    iconAmbient: mix(sky.dusk, land.mist, 0.5),
+  },
+  station: {
+    concrete: mix(land.slate, land.mist, 0.55),
+    steel: mix(land.shadow, land.slate, 0.5),
+    hull: flora.bone,
+    hullAccent: flora.wine,
+    engine: flora.char,
+    hutWall: mix(land.clay, land.mist, 0.45),
+    hutRoof: land.shadow,
+    console: mix(land.slate, land.mist, 0.4),
+    screen: flora.wine,
+    screenFixed: sky.glow,
+    lamp: mix(flora.bone, sky.glow, 0.2),
+    decor: {
+      Barrel_01: { dark: flora.char, mid: mix(flora.plum, land.slate, 0.5), light: land.mist },
+      portable_generator: { dark: flora.char, mid: mix(sky.dusk, land.slate, 0.4), light: land.mist },
+      wooden_crate_02: { dark: land.shadow, mid: land.clay, light: mix(land.clay, land.mist, 0.6) },
+      old_military_crate: { dark: land.shadow, mid: mix(land.slate, land.clay, 0.5), light: land.mist },
+    },
+  },
   ash: '#8d8680',
   ember: '#ff6a2b',
   ui: {
@@ -274,6 +357,11 @@ export const palette: Palette = {
     panel: 'rgba(20, 18, 16, 0.55)',
     overlay: 'rgba(14, 12, 10, 0.62)',
     crosshair: 'rgba(244, 239, 232, 0.85)',
+    slot: 'rgba(20, 18, 16, 0.45)',
+    slotBorder: 'rgba(244, 239, 232, 0.18)',
+    slotSelected: 'rgba(244, 239, 232, 0.9)',
+    fault: '#ff7a6b',
+    have: '#8fd18a',
     ok: '#8fd18a',
     warn: '#f2c46b',
     error: '#ff7a6b',

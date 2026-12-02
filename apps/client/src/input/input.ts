@@ -32,6 +32,7 @@ export class InputManager {
   private readonly tappedButtons = new Set<number>();
   private mouseDX = 0;
   private mouseDY = 0;
+  private wheel = 0;
   private pad: Gamepad | null = null;
   private readonly values = new Map<Action, number>();
   private readonly prevHeld = new Set<Action>();
@@ -66,6 +67,11 @@ export class InputManager {
       if (!this.pointerLocked) return;
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
+    });
+    this.listen(window, 'wheel', (e) => {
+      if (!this.pointerLocked) return;
+      // Pixels; line-mode wheels report ~3 lines per notch. Trackpads send many small deltas.
+      this.wheel += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
     });
     this.listen(window, 'blur', () => this.releaseAll());
     this.listen(document, 'pointerlockchange', () => {
@@ -165,6 +171,14 @@ export class InputManager {
     };
   }
 
+  /** Mouse wheel notches since the last call (positive = scrolled down / toward the user). */
+  consumeWheel(): number {
+    const NOTCH = 60;
+    const steps = Math.trunc(this.wheel / NOTCH);
+    this.wheel -= steps * NOTCH;
+    return steps;
+  }
+
   /** Look delta in radians since the last call (mouse + right stick). */
   consumeLook(dt: number): { yaw: number; pitch: number } {
     const { mouseSensitivity, padSensitivity, invertY } = this.look;
@@ -215,6 +229,7 @@ export class InputManager {
     this.tappedButtons.clear();
     this.mouseDX = 0;
     this.mouseDY = 0;
+    this.wheel = 0;
     this.latched.clear();
   }
 

@@ -14,6 +14,16 @@ export const ACTIONS = [
   'jump',
   'sprint',
   'interact',
+  'drop',
+  'slot1',
+  'slot2',
+  'slot3',
+  'slot4',
+  'slot5',
+  'slot6',
+  'slotNext',
+  'slotPrev',
+  'journal',
   'attack',
   'mount',
   'pause',
@@ -38,7 +48,23 @@ const pad = (button: number): Binding => ({ device: 'padButton', button });
 const axis = (index: number, sign: 1 | -1): Binding => ({ device: 'padAxis', axis: index, sign });
 
 /** Standard gamepad layout: https://w3c.github.io/gamepad/#remapping */
-const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, select: 8, start: 9, l3: 10 } as const;
+const PAD = {
+  a: 0,
+  b: 1,
+  x: 2,
+  y: 3,
+  lb: 4,
+  rb: 5,
+  lt: 6,
+  rt: 7,
+  select: 8,
+  start: 9,
+  l3: 10,
+  dpadUp: 12,
+  dpadDown: 13,
+  dpadLeft: 14,
+  dpadRight: 15,
+} as const;
 
 export const DEFAULT_BINDINGS: Bindings = {
   moveForward: [key('KeyW'), key('ArrowUp'), axis(1, -1)],
@@ -52,6 +78,17 @@ export const DEFAULT_BINDINGS: Bindings = {
   jump: [key('Space'), pad(PAD.a)],
   sprint: [key('ShiftLeft'), key('ShiftRight'), pad(PAD.l3), pad(PAD.lb)],
   interact: [key('KeyE'), pad(PAD.x)],
+  drop: [key('KeyG'), pad(PAD.dpadDown)],
+  slot1: [key('Digit1')],
+  slot2: [key('Digit2')],
+  slot3: [key('Digit3')],
+  slot4: [key('Digit4')],
+  slot5: [key('Digit5')],
+  slot6: [key('Digit6')],
+  // The mouse wheel also steps through slots (InputManager.consumeWheel).
+  slotNext: [pad(PAD.dpadRight), pad(PAD.rb)],
+  slotPrev: [pad(PAD.dpadLeft)],
+  journal: [key('Tab'), pad(PAD.select)],
   attack: [{ device: 'mouse', button: 0 }, pad(PAD.rt)],
   mount: [key('KeyF'), pad(PAD.y)],
   pause: [pad(PAD.start)],

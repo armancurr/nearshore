@@ -7,14 +7,14 @@ describe('content bundle', () => {
   });
 
   it('rejects duplicate ids', () => {
-    const item = { id: 'dup', name: 'Dup', category: 'tool' } as const;
+    const item = { id: 'dup', name: 'Dup', category: 'tool', model: 'm' } as const;
     expect(() => ContentBundle.parse({ items: [item, item], vegetationSets: [] })).toThrow(/duplicate/);
   });
 
   it('rejects non-snake_case ids', () => {
     expect(() =>
       ContentBundle.parse({
-        items: [{ id: 'Bad-Id', name: 'x', category: 'tool' }],
+        items: [{ id: 'Bad-Id', name: 'x', category: 'tool', model: 'm' }],
         vegetationSets: [],
       }),
     ).toThrow();
@@ -50,5 +50,22 @@ describe('content hash', () => {
     expect(contentHash).toMatch(/^[0-9a-f]{14}$/);
     expect(hashContent(content)).toBe(contentHash);
     expect(hashContent({ ...content, items: [] })).not.toBe(contentHash);
+  });
+});
+
+describe('escapes', () => {
+  const station = content.escapes.find((e) => e.id === 'summit_space_station')!;
+
+  it('has the Summit Space Station on the summit slot', () => {
+    expect(station.site).toBe('summit');
+    expect(station.faults.length).toBeGreaterThanOrEqual(station.faultCount[1]);
+  });
+
+  it('rejects faults that need unknown items, and oversized fault counts', () => {
+    const fault = station.faults[0]!;
+    const bad = (escape: unknown) => ContentBundle.parse({ items: content.items, vegetationSets: [], escapes: [escape] });
+    expect(() => bad({ ...station, faults: [{ ...fault, repair: { ...fault.repair, tool: 'sonic_screwdriver' } }], faultCount: [1, 1] })).toThrow(/unknown item/);
+    expect(() => bad({ ...station, faultCount: [3, 99] })).toThrow(/fault pool/);
+    expect(() => bad({ ...station, faults: [fault, fault], faultCount: [1, 2] })).toThrow(/duplicate/);
   });
 });

@@ -12,6 +12,17 @@ export interface StaticCylinder {
   height: number;
 }
 
+/** Static box (walls, platforms): center, half extents, rotation about y. */
+export interface StaticBox {
+  x: number;
+  y: number;
+  z: number;
+  hx: number;
+  hy: number;
+  hz: number;
+  rotY: number;
+}
+
 export interface Physics {
   rapier: Rapier;
   world: RAPIER_NS.World;
@@ -22,7 +33,11 @@ export interface Physics {
  * The world only holds static colliders; gravity is applied by the
  * controller itself, so the server can mirror it without a full rigid-body sim.
  */
-export async function createPhysics(terrain: Terrain, solids: readonly StaticCylinder[]): Promise<Physics> {
+export async function createPhysics(
+  terrain: Terrain,
+  solids: readonly StaticCylinder[],
+  boxes: readonly StaticBox[] = [],
+): Promise<Physics> {
   // Loaded lazily: the module embeds its WASM and is ~2 MB.
   const rapier = (await import('@dimforge/rapier3d-compat')).default;
   await rapier.init();
@@ -45,6 +60,15 @@ export async function createPhysics(terrain: Terrain, solids: readonly StaticCyl
   for (const s of solids) {
     world.createCollider(
       rapier.ColliderDesc.cylinder(s.height / 2, s.radius).setTranslation(s.x, s.y + s.height / 2, s.z),
+    );
+  }
+
+  for (const b of boxes) {
+    const half = b.rotY / 2;
+    world.createCollider(
+      rapier.ColliderDesc.cuboid(b.hx, b.hy, b.hz)
+        .setTranslation(b.x, b.y, b.z)
+        .setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }),
     );
   }
 
