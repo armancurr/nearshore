@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BEACH_GRASS_START } from './coastal-surface.ts';
+import { createGrassCoverage } from './grass-coverage.ts';
 import { islandForestField, OPEN_SEA_DEPTH, SEA_LEVEL, smoothstep, type Archipelago, type Clearing } from '@nearshore/sim';
 
 /**
@@ -17,6 +18,8 @@ export interface GroundAtlas {
   atlas: THREE.Vector4[];
   /** Height outside every island. */
   openSeaHeight: number;
+  /** Conservative lookup for any nonzero grass density inside a world-space rectangle. */
+  hasGrass(minX: number, minZ: number, maxX: number, maxZ: number): boolean;
 }
 
 /** Upper bound for grass roots, shared with the renderer's tile culling. */
@@ -119,6 +122,8 @@ export function createGroundAtlas(archipelago: Archipelago, clearings: readonly 
   const sea = toHalf(-OPEN_SEA_DEPTH);
   for (let i = 0; i < width * height; i++) data[i * 2] = sea;
 
+  const coverage = createGrassCoverage(archipelago.bound, Math.max(...islands.map((t) => t.cellSize)));
+
   islands.forEach((t, k) => {
     const res = sizes[k]!;
     const { x: ox, y: oy } = placed[k]!;
@@ -142,8 +147,10 @@ export function createGroundAtlas(archipelago: Archipelago, clearings: readonly 
           density = grassDensity(h, t.slopeAt(x, z), t.trailDistance[i]!, forest(x, z), cleared);
         }
         const o = ((oy + iz) * width + ox + ix) * 2;
+        const grass = toHalf(density);
         data[o] = toHalf(h);
-        data[o + 1] = toHalf(density);
+        data[o + 1] = grass;
+        if (grass !== 0) coverage.mark(x, z);
       }
     }
   });
@@ -160,5 +167,5 @@ export function createGroundAtlas(archipelago: Archipelago, clearings: readonly 
     const { x, y } = placed[k]!;
     return new THREE.Vector4((x + 0.5) / width, (y + 0.5) / height, (res - 1) / width, (res - 1) / height);
   });
-  return { texture, rects, atlas, openSeaHeight: -OPEN_SEA_DEPTH };
+  return { texture, rects, atlas, openSeaHeight: -OPEN_SEA_DEPTH, hasGrass: coverage.build() };
 }

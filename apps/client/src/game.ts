@@ -54,6 +54,7 @@ import { createPiers, loadMarinaModels } from './world/marina.ts';
 import { createVehicles, VEHICLE_KINDS, type Vehicle } from './world/vehicles.ts';
 import { warmUp } from './render/warmup.ts';
 import { createFrameMetrics } from './render/frame-metrics.ts';
+import { benchmarkView } from './render/benchmark-view.ts';
 import type { Interactable } from './player/interact.ts';
 import { loadItemModels, renderItemIcons } from './world/props.ts';
 import { createWorldItemsView } from './world/world-items.ts';
@@ -147,7 +148,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const spawn = spawnFor(world.spawns, seed, net?.seat ?? 0);
 
   const { quality } = graphics;
-  if (new URLSearchParams(window.location.search).get('stats') === '1') {
+  const params = new URLSearchParams(window.location.search);
+  const benchmark = import.meta.env.DEV && !net ? benchmarkView(params.get('benchmark')) : null;
+  if (benchmark || params.get('stats') === '1') {
     hud.toggleDebug();
     hud.setDebug('Sampling frame timings…');
   }
@@ -295,7 +298,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   input.onActiveChange((active) => {
     started ||= active;
     if (active) graphics.markPlayed();
-    if (!ended) hud.setPlaying(active, started);
+    if (!ended && !benchmark) hud.setPlaying(active, started);
   });
 
   const resize = () => {
@@ -487,7 +490,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   /** Real seconds since liftoff, for the climb before the win screen. */
   let sinceLiftoff = 0;
   /** Dev: a fixed camera (nearshore.camera(from, to)); null follows the player. */
-  let devCamera: { from: THREE.Vector3; to: THREE.Vector3 } | null = null;
+  let devCamera: { from: THREE.Vector3; to: THREE.Vector3 } | null = benchmark;
 
   /** The vehicle being driven, or null on foot. */
   let driving: Vehicle | null = null;
@@ -588,6 +591,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   await warmUp(renderer, scene, camera, vehicles.riders);
   const introRemaining = 1200 - performance.now();
   if (introRemaining > 0) await new Promise<void>((resolve) => window.setTimeout(resolve, introRemaining));
+  if (benchmark) hud.showBenchmark();
   last = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
@@ -611,8 +615,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     if (!net && input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
 
     const opening = !started && !devCamera && driving === null;
-    const visualTime = opening ? 180_000 : elapsedMs;
-    const weather = weatherAt(forecast, visualTime);
+    const visualTime = opening || benchmark ? 180_000 : elapsedMs;
+    const weather = benchmark ? { cloud: 0.25, fog: 0.12, rain: 0, storm: 0 } : weatherAt(forecast, visualTime);
     // Aboard: the player stops, the camera goes to the launch (a `hold` launch only for the pickup).
     const launch = escapes.launching(elapsedMs);
     const toLiftoffMs = launch?.remainingMs ?? null;
@@ -692,7 +696,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
     // The match clock stops when it's decided.
     if (!ended || ended.kind === 'lost') {
-      elapsedMs = net ? serverElapsed() : Math.min(elapsedMs + (opening || settingsOpen ? 0 : dt * 1000 * timeScale), MATCH_DURATION_MS);
+      elapsedMs = net ? serverElapsed() : Math.min(elapsedMs + (opening || benchmark || settingsOpen ? 0 : dt * 1000 * timeScale), MATCH_DURATION_MS);
     }
     const { outcome, entry: decided } = escapes.outcome(elapsedMs);
     if (outcome.kind === 'escaped') {
@@ -739,7 +743,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const surface = SEA_LEVEL + swellHeight(eye.x, eye.z, seconds, depth, 0, swell);
     const immersion = THREE.MathUtils.smoothstep(surface - eye.y, -0.075, 0.14) *
       THREE.MathUtils.smoothstep(depth, 0, 0.2);
-    const skyState = skyStateAt(opening ? visualTime : elapsedMs);
+    const skyState = skyStateAt(opening || benchmark ? visualTime : elapsedMs);
     camera.updateMatrixWorld();
     sky.update(skyState, immersion, opening ? camera.position : feet, seconds, weather, weatherView.flash);
     shoreBirds.update(seconds, skyState.daylight, weather.storm, immersion);
@@ -797,12 +801,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const query = profiling && frameMetrics.beginRender(renderStart);
     try {
       renderer.render(scene, camera);
-      if (!opening && !aboard && driving === null) viewmodel.render(renderer);
+      if (!opening && !benchmark && !aboard && driving === null) viewmodel.render(renderer);
     } finally {
       if (query) frameMetrics.endRender();
     }
     const renderEnd = profiling ? performance.now() : 0;
-    if (playButton.hidden && !started && !ended) hud.setPlaying(false);
+    if (!benchmark && playButton.hidden && !started && !ended) hud.setPlaying(false);
     hud.setClock(elapsedMs, timeScale);
     map.update(feet.x, feet.z, player.yaw);
 

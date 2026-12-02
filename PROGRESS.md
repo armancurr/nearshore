@@ -137,3 +137,7 @@ The left-side graphics gear offers three presets. High keeps the Ultra look, Med
 High uses earlier distant LODs and a shorter view and shadow range. Each camera receives its own visible vegetation, and the ocean pass stops when the water leaves the view. The renderer explicitly outputs sRGB.
 
 Production solo loads can reuse generated terrain and trail data from IndexedDB. The cache retains two seeded worlds, automatically invalidates changed generator code, and falls back to generation if browser storage is unavailable.
+
+Grass tiles entirely over water or bare ground are skipped before GPU submission using the same atlas density as the blade shader. Visible grass retains its existing placement and detail at every preset.
+
+The loading screen starts from a small entry chunk. Scene code and Three.js load as separate, cacheable chunks. Local dev benchmark views hold the camera and weather steady for same-seed preset comparisons.

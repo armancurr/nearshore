@@ -31,7 +31,7 @@ function fingerprintWorld() {
   return hash.digest('hex');
 }
 
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, mode }) => {
   const assets = command === 'build' ? fingerprintAssets() : {};
   return {
     define: {
@@ -57,6 +57,15 @@ export default defineConfig(({ command }) => {
         '^/match/[^/]+/ws(?:\\?|$)': { target: 'http://127.0.0.1:8787', ws: true },
       },
     },
-    build: { target: 'es2023', sourcemap: true, chunkSizeWarningLimit: 1500 },
+    build: {
+      target: 'es2023',
+      sourcemap: mode === 'profile',
+      chunkSizeWarningLimit: 900,
+      rolldownOptions: {
+        output: {
+          codeSplitting: { groups: [{ name: 'three', test: /\/node_modules\/three\// }] },
+        },
+      },
+    },
   };
 });

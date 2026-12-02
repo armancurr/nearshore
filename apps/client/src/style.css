@@ -39,6 +39,10 @@ body {
   visibility: hidden;
 }
 
+#hud[data-benchmark] > :not(.hud-debug) {
+  display: none;
+}
+
 .hud-clock {
   position: absolute;
   top: var(--hud-top);

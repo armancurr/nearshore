@@ -103,6 +103,11 @@ export function createHud() {
       overlayAction.textContent = text;
       overlay.dataset.state = 'error';
     },
+    showBenchmark() {
+      overlay.hidden = true;
+      hudRoot.removeAttribute('data-opening');
+      hudRoot.setAttribute('data-benchmark', '');
+    },
     /** Big launch countdown in the middle of the screen (null hides it). */
     setCountdown(text: string | null) {
       countdown.hidden = text === null;

@@ -56,7 +56,7 @@ export function createGrassField(ground: GroundAtlas, palette: Palette, spacingS
   const atlas = groundAtlasUniforms(ground);
   const group = new THREE.Group();
   group.name = 'grass-field';
-  const tiledRings: { spacing: number; tiles: GrassTile[] }[] = [];
+  const tiledRings: { spacing: number; innerSquared: number; outerSquared: number; tiles: GrassTile[] }[] = [];
   const projectionView = new THREE.Matrix4();
   const frustum = new THREE.Frustum();
   const origin = new THREE.Vector3();
@@ -135,7 +135,12 @@ export function createGrassField(ground: GroundAtlas, palette: Palette, spacingS
         group.add(mesh);
       }
     }
-    tiledRings.push({ spacing, tiles });
+    tiledRings.push({
+      spacing,
+      innerSquared: Math.max(0, ring.inner - HANDOFF) ** 2,
+      outerSquared: ring.outer ** 2,
+      tiles,
+    });
   }
 
   return {
@@ -147,13 +152,22 @@ export function createGrassField(ground: GroundAtlas, palette: Palette, spacingS
         sunDirection.value.copy(lighting.lightDir);
         sunColor.value.copy(lighting.lightColor);
       }
-      // The shader keeps the same world-space lattice. Omit only draws outside the main view.
+      // Keep the shader's lattice, but skip tiles that cannot yield any visible blades.
       projectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(projectionView);
-      for (const { spacing, tiles } of tiledRings) {
-        origin.set(Math.floor(camera.position.x / spacing) * spacing, 0, Math.floor(camera.position.z / spacing) * spacing);
+      const { x, z } = camera.position;
+      for (const { spacing, innerSquared, outerSquared, tiles } of tiledRings) {
+        origin.set(Math.floor(x / spacing) * spacing, 0, Math.floor(z / spacing) * spacing);
         for (const tile of tiles) {
-          tile.mesh.visible = frustum.intersectsBox(bounds.copy(tile.bounds).translate(origin));
+          bounds.copy(tile.bounds).translate(origin);
+          const nearX = Math.max(bounds.min.x - x, 0, x - bounds.max.x);
+          const nearZ = Math.max(bounds.min.z - z, 0, z - bounds.max.z);
+          const farX = Math.max(x - bounds.min.x, bounds.max.x - x);
+          const farZ = Math.max(z - bounds.min.z, bounds.max.z - z);
+          tile.mesh.visible = nearX * nearX + nearZ * nearZ <= outerSquared &&
+            farX * farX + farZ * farZ >= innerSquared &&
+            frustum.intersectsBox(bounds) &&
+            ground.hasGrass(bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z);
         }
       }
     },
