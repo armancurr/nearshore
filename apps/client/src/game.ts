@@ -40,14 +40,16 @@ import { createAvatars } from './world/avatars.ts';
 import type { Hud } from './hud/hud.ts';
 import { palette } from './theme/palette.ts';
 import { createSky } from './world/sky.ts';
-import { createTerrainMesh, loadTerrainTextures } from './world/terrain.ts';
+import { createTerrainMaterial, createTerrainMesh, loadTerrainTextures } from './world/terrain.ts';
 import { createGrassField } from './world/grass-field.ts';
 import { createGroundAtlas } from './world/ground-atlas.ts';
 import { buildVegetation, loadNatureModels, PLANTS_URL, ROCKS_URL, TREES_URL } from './world/vegetation.ts';
 import { createWater } from './world/water.ts';
 import { createPiers, loadMarinaModels } from './world/marina.ts';
 import { createVehicles, VEHICLE_KINDS, type Vehicle } from './world/vehicles.ts';
-import { warmUp } from './warmup.ts';
+import { warmUp } from './render/warmup.ts';
+import { createFrameMetrics } from './render/frame-metrics.ts';
+import { graphicsQuality } from './render/quality.ts';
 import type { Interactable } from './player/interact.ts';
 import { loadItemModels, renderItemIcons } from './world/props.ts';
 import { createWorldItemsView } from './world/world-items.ts';
@@ -140,8 +142,13 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const mainIsland = archipelago.islands[0]!.terrain;
   const spawn = spawnFor(world.spawns, seed, net?.seat ?? 0);
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const quality = graphicsQuality(window.location.search);
+  if (new URLSearchParams(window.location.search).get('stats') === '1') {
+    hud.toggleDebug();
+    hud.setDebug('Sampling frame timings…');
+  }
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality.antialias, powerPreference: 'high-performance' });
+  const frameMetrics = createFrameMetrics(renderer.getContext());
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -152,6 +159,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1500);
 
   const sky = createSky(scene, palette);
+  const shadowSize = Math.min(quality.shadowSize, renderer.capabilities.maxTextureSize);
+  sky.light.shadow.mapSize.setScalar(shadowSize);
   const orbit = nearshoreOrbit(archipelago);
   const ship = features.nearshore ? createNearshoreShip(scene, palette) : null;
   // Weather (Phase 9): the seeded forecast, and the rain and lightning drawn from it.
@@ -163,19 +172,20 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const groundAtlas = createGroundAtlas(archipelago, world.clearings);
   const water = createWater(groundAtlas, palette);
   scene.add(water.mesh);
-  const grass = createGrassField(groundAtlas, palette);
+  const grass = createGrassField(groundAtlas, palette, quality.grassSpacing);
   scene.add(grass.group);
 
   hud.setLoading('Loading terrain and vegetation…');
   const [terrainTextures, plantModels, rockModels, treeModels, itemModels, marinaModels] = await Promise.all([
-    loadTerrainTextures(renderer),
+    loadTerrainTextures(Math.min(quality.anisotropy, renderer.capabilities.getMaxAnisotropy())),
     loadNatureModels(PLANTS_URL),
     loadNatureModels(ROCKS_URL),
     loadNatureModels(TREES_URL),
     loadItemModels(content.items, palette),
     loadMarinaModels(),
   ]);
-  for (const island of archipelago.islands) scene.add(createTerrainMesh(island.terrain, terrainTextures, palette));
+  const terrainMaterial = createTerrainMaterial(terrainTextures, palette);
+  for (const island of archipelago.islands) scene.add(createTerrainMesh(island.terrain, terrainMaterial));
 
   const models = new Map([...plantModels, ...rockModels, ...treeModels]);
   const vegetation = archipelago.islands.map((island) => {
@@ -264,7 +274,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = canvas;
-    renderer.setSize(w, h, false);
+    renderer.setDrawingBufferSize(w, h, Math.min(window.devicePixelRatio, quality.pixelRatio));
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     viewmodel.resize(w / h);
@@ -438,7 +448,6 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   let timeScaleIndex = 0;
   let accumulator = 0;
   let last = performance.now();
-  let fps = 60;
   const feet = new THREE.Vector3();
   const viewDir = new THREE.Vector3();
   const zero = { x: 0, y: 0 };
@@ -541,12 +550,16 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const now = performance.now();
     const dt = Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
-    fps = THREE.MathUtils.lerp(fps, 1 / Math.max(dt, 1e-4), 0.05);
 
     renderer.info.reset();
     input.poll();
     if (input.pressed('pause')) input.release();
-    if (input.pressed('debugOverlay')) hud.toggleDebug();
+    if (input.pressed('debugOverlay')) {
+      hud.toggleDebug();
+      frameMetrics.reset();
+      if (hud.debugVisible) hud.setDebug('Sampling frame timings…');
+    }
+    const profiling = hud.debugVisible;
     if (input.pressed('map') && !ended) map.setOpen(!map.open);
     if (net) timeScaleIndex = 0;
     else if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
@@ -688,16 +701,26 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     escapes.update(input, feet, now / 1000);
     viewmodel.update(dt, camera, sky.lighting, player.speed, player.grounded || player.mode === 'swim');
 
-    renderer.render(scene, camera);
-    if (!aboard && driving === null) viewmodel.render(renderer);
+    const renderStart = profiling ? performance.now() : 0;
+    const query = profiling && frameMetrics.beginRender(renderStart);
+    try {
+      renderer.render(scene, camera);
+      if (!aboard && driving === null) viewmodel.render(renderer);
+    } finally {
+      if (query) frameMetrics.endRender();
+    }
+    const renderEnd = profiling ? performance.now() : 0;
     hud.setClock(elapsedMs, timeScale);
     map.update(feet.x, feet.z, player.yaw);
 
-    if (hud.debugVisible) {
-      const info = renderer.info.render;
+    const sample = profiling ? frameMetrics.record(now, renderStart, renderEnd, performance.now()) : null;
+    if (sample) {
+      const { render, memory, programs } = renderer.info;
       hud.setDebug(
         [
-          `${fps.toFixed(0)} fps · ${info.calls} calls · ${(info.triangles / 1e6).toFixed(2)}M tris`,
+          `${sample.fps.toFixed(0)} fps · p95 ${sample.p95.toFixed(1)} ms · ${quality.name} · ${canvas.width}×${canvas.height}`,
+          `CPU ${sample.updateMs.toFixed(1)} ms update + DOM · ${sample.submitMs.toFixed(1)} ms render submit · GPU ${sample.gpuMs === null ? '—' : `${sample.gpuMs.toFixed(1)} ms`}`,
+          `${render.calls} draws · ${(render.triangles / 1e6).toFixed(2)}M submitted tris · ${memory.textures} textures · ${memory.geometries} geometries · ${programs?.length ?? 0} programs`,
           driving !== null
             ? `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · ${driving.kind} ${driving.index} · ${driving.state.speed.toFixed(1)} m/s`
             : `pos ${feet.x.toFixed(1)} ${feet.y.toFixed(1)} ${feet.z.toFixed(1)} · ${player.mode}${player.grounded || player.mode === 'swim' ? '' : ' (air)'} · ${player.speed.toFixed(1)} m/s`,
@@ -716,6 +739,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     dispose() {
       net?.session.close();
       renderer.setAnimationLoop(null);
+      frameMetrics.reset();
       window.removeEventListener('resize', resize);
       input.dispose();
       renderer.dispose();

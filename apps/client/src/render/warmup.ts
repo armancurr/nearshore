@@ -8,6 +8,7 @@ import * as THREE from 'three';
  */
 export async function warmUp(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, extra: readonly THREE.Object3D[]): Promise<void> {
   const shown: THREE.Object3D[] = [];
+  const culled: THREE.Object3D[] = [];
   // Lights stay as they are: the number of lights is part of every shader's key.
   scene.traverse((o) => {
     if (o.visible || o instanceof THREE.Light) return;
@@ -32,15 +33,14 @@ export async function warmUp(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
     for (const t of textures) renderer.initTexture(t);
     // One full frame with culling off: uploads every geometry and compiles the
     // shadow-map variants, which compiling alone doesn't do. Hidden behind the loading screen.
-    const culled: THREE.Object3D[] = [];
     scene.traverse((o) => {
       if (!o.frustumCulled) return;
       o.frustumCulled = false;
       culled.push(o);
     });
     renderer.render(scene, camera);
-    for (const o of culled) o.frustumCulled = true;
   } finally {
+    for (const o of culled) o.frustumCulled = true;
     scene.remove(holder);
     for (const o of [...holder.children]) holder.remove(o);
     for (const o of shown) o.visible = false;

@@ -38,7 +38,7 @@ const RINGS: readonly Ring[] = [
 /** Blend band between rings and at the far edge, in meters. */
 const HANDOFF = 5;
 
-export function createGrassField(ground: GroundAtlas, palette: Palette) {
+export function createGrassField(ground: GroundAtlas, palette: Palette, spacingScale: number) {
   const g = palette.grass;
   const time = { value: 0 };
   const atlas = groundAtlasUniforms(ground);
@@ -56,13 +56,15 @@ export function createGrassField(ground: GroundAtlas, palette: Palette) {
   };
 
   for (const ring of RINGS) {
+    const spacing = ring.spacing * spacingScale;
+    const grid = Math.ceil(ring.grid / spacingScale / 2) * 2;
     // Lambert: blades are matte; a specular sky sheen turns a meadow steel-grey.
     const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, shared, {
-        uSpacing: { value: ring.spacing },
-        uGrid: { value: ring.grid },
-        uRing: { value: new THREE.Vector4(ring.inner, ring.outer, HANDOFF, ring.widen) },
+        uSpacing: { value: spacing },
+        uGrid: { value: grid },
+        uRing: { value: new THREE.Vector4(ring.inner, ring.outer, HANDOFF, ring.widen * spacingScale) },
       });
       Object.assign(shader.defines ?? (shader.defines = {}), atlas.defines);
       shader.vertexShader = shader.vertexShader
@@ -80,7 +82,7 @@ export function createGrassField(ground: GroundAtlas, palette: Palette) {
     };
     material.customProgramCacheKey = () => `nearshore-grass-${ring.segments}`;
 
-    const mesh = new THREE.Mesh(createBladeGeometry(ring.segments, ring.grid * ring.grid), material);
+    const mesh = new THREE.Mesh(createBladeGeometry(ring.segments, grid * grid), material);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
     mesh.castShadow = false;
@@ -154,62 +156,70 @@ const VERTEX_PARS = /* glsl */ `
     float e = hash3(c + ivec2(1, 1), salt).x;
     return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
   }
+
+  void grassBlade(vec2 blade, out vec3 bladePos, out vec3 objectNormal) {
+    bladePos = vec3(0.0);
+    objectNormal = vec3(0.0, 1.0, 0.0);
+    vGrassColor = vec3(0.0);
+    int gid = gl_InstanceID;
+    ivec2 lattice = ivec2(gid % uGrid, gid / uGrid) - uGrid / 2;
+    ivec2 cell = ivec2(floor(cameraPosition.xz / uSpacing)) + lattice;
+    vec3 h1 = hash3(cell, 7u);
+    vec3 h2 = hash3(cell, 13u);
+    vec2 rootXZ = (vec2(cell) + h1.xy) * uSpacing;
+    float dist = distance(rootXZ, cameraPosition.xz);
+    // Reject the square's corners and empty ground before evaluating patch noise,
+    // then skip wind, height lookup and lighting for every discarded blade.
+    float edgeDistance = dist + (h2.z - 0.5) * uRing.z;
+    if (edgeDistance > uRing.y - 0.5 * uRing.z ||
+        (uRing.x > 0.0 && edgeDistance < uRing.x - 0.5 * uRing.z)) return;
+    vec2 ground = groundSample(rootXZ);
+    if (ground.y <= 0.0) return;
+    float lush = patchNoise(rootXZ / 7.0, 3u);
+    if (h1.z > sqrt(ground.y) * mix(0.6, 1.0, lush)) return;
+    float dry = smoothstep(0.55, 0.85, patchNoise(rootXZ / 23.0, 5u));
+
+    float height = mix(0.22, 0.7, h2.x * h2.x) * mix(0.6, 1.15, lush) * (0.55 + 0.45 * ground.y);
+    float width = mix(0.008, 0.015, h2.y) * uRing.w;
+    float facing = h2.y * 6.2831853;
+    vec3 across = vec3(cos(facing), 0.0, sin(facing));
+    vec3 forward = vec3(-across.z, 0.0, across.x);
+
+    // Wind: a slow rolling wave plus a quicker flutter, mostly along one direction.
+    vec2 windDir = normalize(vec2(0.8, 0.6));
+    float wave = sin(dot(rootXZ, windDir) * 0.32 - uTime * 1.6) * 0.5 + 0.5;
+    float flutter = sin(uTime * 4.3 + h1.x * 31.0) * 0.5 + 0.5;
+    float windAmount = wave * 0.45 + flutter * 0.12;
+    vec3 leanDir = normalize(forward * (0.35 + h1.y * 0.5) + vec3(windDir.x, 0.0, windDir.y) * windAmount * 1.4 + vec3(1e-4));
+    float lean = clamp(0.12 + h2.z * 0.3 + windAmount * 0.45, 0.0, 0.9);
+
+    // Quadratic Bézier from the root, up, then over toward the lean.
+    float t = blade.y;
+    // On the drawn triangles, a little under: the half-float heights are good to a few cm.
+    vec3 base = vec3(rootXZ.x, groundMeshHeight(rootXZ) - 0.06, rootXZ.y);
+    vec3 p1 = base + vec3(0.0, height, 0.0);
+    vec3 p2 = base + vec3(0.0, height * (1.0 - lean * 0.45), 0.0) + leanDir * height * lean;
+    float u = 1.0 - t;
+    bladePos = u * u * base + 2.0 * u * t * p1 + t * t * p2;
+    vec3 tangent = normalize(2.0 * u * (p1 - base) + 2.0 * t * (p2 - p1) + vec3(0.0, 1e-4, 0.0));
+    bladePos += across * blade.x * width * (1.0 - t * 0.9);
+
+    // Rounded across its width, and bent toward the sky so a meadow lights softly.
+    vec3 faceN = normalize(cross(across, tangent));
+    objectNormal = normalize(faceN + across * blade.x * 0.45 + vec3(0.0, 0.9, 0.0));
+
+    vec3 root = mix(uRoot, uDryRoot, dry);
+    vec3 tip = mix(mix(uTip, uMid, h1.x * 0.5), uDryTip, dry * (0.6 + 0.4 * h2.x));
+    vec3 color = t < 0.5 ? mix(root, mix(root, tip, 0.5), t * 2.0) : mix(mix(root, tip, 0.5), tip, t * 2.0 - 1.0);
+    // Darker at the roots (self-shadowing in the sward), a touch of per-blade shade.
+    vGrassColor = color * mix(0.62, 1.15, smoothstep(0.0, 0.8, t)) * (0.85 + 0.3 * h1.x);
+  }
 `;
 
 const VERTEX_BLADE = /* glsl */ `
-  int gid = gl_InstanceID;
-  ivec2 lattice = ivec2(gid % uGrid, gid / uGrid) - uGrid / 2;
-  ivec2 cell = ivec2(floor(cameraPosition.xz / uSpacing)) + lattice;
-  vec3 h1 = hash3(cell, 7u);
-  vec3 h2 = hash3(cell, 13u);
-  vec2 rootXZ = (vec2(cell) + h1.xy) * uSpacing;
-  float dist = distance(rootXZ, cameraPosition.xz);
-  vec2 ground = groundSample(rootXZ);
-
-  // Patches: some grass grows tall and lush, some short, some dried out.
-  float lush = patchNoise(rootXZ / 7.0, 3u);
-  float dry = smoothstep(0.55, 0.85, patchNoise(rootXZ / 23.0, 5u));
-  float density = sqrt(ground.y) * mix(0.6, 1.0, lush);
-
-  // This ring owns the blade between its radii, handing off over a band.
-  float handIn = uRing.x <= 0.0 ? 1.0 : smoothstep(uRing.x - uRing.z, uRing.x, dist + (h2.z - 0.5) * uRing.z);
-  float handOut = 1.0 - smoothstep(uRing.y - uRing.z, uRing.y, dist + (h2.z - 0.5) * uRing.z);
-  float alive = step(h1.z, density) * step(0.5, handIn) * step(0.5, handOut);
-
-  float height = alive * mix(0.22, 0.7, h2.x * h2.x) * mix(0.6, 1.15, lush) * (0.55 + 0.45 * ground.y);
-  float width = alive * mix(0.008, 0.015, h2.y) * uRing.w;
-  float facing = h2.y * 6.2831853;
-  vec3 across = vec3(cos(facing), 0.0, sin(facing));
-  vec3 forward = vec3(-across.z, 0.0, across.x);
-
-  // Wind: a slow rolling wave plus a quicker flutter, mostly along one direction.
-  vec2 windDir = normalize(vec2(0.8, 0.6));
-  float wave = sin(dot(rootXZ, windDir) * 0.32 - uTime * 1.6) * 0.5 + 0.5;
-  float flutter = sin(uTime * 4.3 + h1.x * 31.0) * 0.5 + 0.5;
-  float windAmount = wave * 0.45 + flutter * 0.12;
-  vec3 leanDir = normalize(forward * (0.35 + h1.y * 0.5) + vec3(windDir.x, 0.0, windDir.y) * windAmount * 1.4 + vec3(1e-4));
-  float lean = clamp(0.12 + h2.z * 0.3 + windAmount * 0.45, 0.0, 0.9);
-
-  // Quadratic Bézier from the root, up, then over toward the lean.
-  float t = position.y;
-  // On the drawn triangles, a little under: the half-float heights are good to a few cm.
-  vec3 base = vec3(rootXZ.x, groundMeshHeight(rootXZ) - 0.06, rootXZ.y);
-  vec3 p1 = base + vec3(0.0, height, 0.0);
-  vec3 p2 = base + vec3(0.0, height * (1.0 - lean * 0.45), 0.0) + leanDir * height * lean;
-  float u = 1.0 - t;
-  vec3 bladePos = u * u * base + 2.0 * u * t * p1 + t * t * p2;
-  vec3 tangent = normalize(2.0 * u * (p1 - base) + 2.0 * t * (p2 - p1) + vec3(0.0, 1e-4, 0.0));
-  bladePos += across * position.x * width * (1.0 - t * 0.9);
-
-  // Rounded across its width, and bent toward the sky so a meadow lights softly.
-  vec3 faceN = normalize(cross(across, tangent));
-  vec3 objectNormal = normalize(faceN + across * position.x * 0.45 + vec3(0.0, 0.9, 0.0));
-
-  vec3 root = mix(uRoot, uDryRoot, dry);
-  vec3 tip = mix(mix(uTip, uMid, h1.x * 0.5), uDryTip, dry * (0.6 + 0.4 * h2.x));
-  vec3 color = t < 0.5 ? mix(root, mix(root, tip, 0.5), t * 2.0) : mix(mix(root, tip, 0.5), tip, t * 2.0 - 1.0);
-  // Darker at the roots (self-shadowing in the sward), a touch of per-blade shade.
-  vGrassColor = color * mix(0.62, 1.15, smoothstep(0.0, 0.8, t)) * (0.85 + 0.3 * h1.x);
+  vec3 bladePos;
+  vec3 objectNormal;
+  grassBlade(position.xy, bladePos, objectNormal);
 `;
 
 export type GrassField = ReturnType<typeof createGrassField>;

@@ -51,7 +51,8 @@ export class InputManager {
     this.look = { ...look };
 
     this.listen(window, 'keydown', (e) => {
-      if (!this.active) return;
+      const debugKey = this.bindings.debugOverlay.some((b) => b.device === 'key' && b.code === e.code);
+      if (!this.active && !debugKey) return;
       if (SWALLOWED_KEYS.has(e.code)) e.preventDefault();
       if (!e.repeat) this.tappedKeys.add(e.code);
       this.keys.add(e.code);
@@ -131,7 +132,8 @@ export class InputManager {
 
     this.justPressed.clear();
     for (const action of ACTIONS) {
-      const v = this.active ? this.resolve(this.bindings[action]) : 0;
+      const debug = action === 'debugOverlay';
+      const v = this.active || debug ? this.resolve(this.bindings[action], debug) : 0;
       this.values.set(action, v);
       const isHeld = v > 0.5;
       if (isHeld && !this.prevHeld.has(action)) {
@@ -198,19 +200,19 @@ export class InputManager {
     this.lockListeners.clear();
   }
 
-  private resolve(bindings: readonly Binding[]): number {
+  private resolve(bindings: readonly Binding[], allowUnlockedKeys: boolean): number {
     let v = 0;
     for (const b of bindings) {
-      v = Math.max(v, this.bindingValue(b));
+      v = Math.max(v, this.bindingValue(b, allowUnlockedKeys));
       if (v >= 1) break;
     }
     return v;
   }
 
-  private bindingValue(b: Binding): number {
+  private bindingValue(b: Binding, allowUnlockedKeys: boolean): number {
     switch (b.device) {
       case 'key':
-        return this.pointerLocked && (this.keys.has(b.code) || this.tappedKeys.has(b.code)) ? 1 : 0;
+        return (allowUnlockedKeys || this.pointerLocked) && (this.keys.has(b.code) || this.tappedKeys.has(b.code)) ? 1 : 0;
       case 'mouse':
         return this.pointerLocked && (this.mouseButtons.has(b.button) || this.tappedButtons.has(b.button)) ? 1 : 0;
       case 'padButton':

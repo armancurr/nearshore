@@ -1,4 +1,5 @@
 node_modules/
+.pnpm-store/
 dist/
 .wrangler/
 .dev.vars*
@@ -11,3 +12,5 @@ dist/
 coverage/
 supabase/.branches
 supabase/.temp
+
+.nearshore-index/

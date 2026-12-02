@@ -119,3 +119,7 @@ Focus: performance, realism, looks. Switched off for now in `WORLD_FEATURES` (no
 - [ ] Knockout, looting, sabotage
 - [ ] Results pipeline: Queue → consumer → Supabase
 - [ ] Bot clients + load test + chaos test (forced DO restart mid-match)
+
+## Engineering and rendering audit
+
+Local play now uses one browser origin for the client, health and dev match sockets. Graphics presets tune Retina resolution, shadows, terrain filtering and grass density. F3 reports frame percentiles, CPU/GPU timings and renderer counters. See [the engineering audit](docs/engineering-audit.md) for the runtime map, asset assessment and SHA-256 source snapshot workflow.

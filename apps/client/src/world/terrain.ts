@@ -79,7 +79,7 @@ export interface TerrainTextures {
 }
 
 export async function loadTerrainTextures(
-  renderer: THREE.WebGLRenderer,
+  anisotropy: number,
   baseUrl: string = TERRAIN_TEXTURE_URL,
 ): Promise<TerrainTextures> {
   const stats: LuminanceStats[] = [];
@@ -100,7 +100,7 @@ export async function loadTerrainTextures(
     texture.magFilter = THREE.LinearFilter;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
-    texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    texture.anisotropy = anisotropy;
     texture.needsUpdate = true;
     return texture;
   };
@@ -131,7 +131,7 @@ async function loadPixels(url: string): Promise<Uint8ClampedArray> {
   return ctx.getImageData(0, 0, TEXTURE_SIZE, TEXTURE_SIZE).data;
 }
 
-export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, palette: Palette): THREE.Group {
+export function createTerrainMesh(terrain: Terrain, material: THREE.MeshStandardMaterial): THREE.Group {
   const { resolution: n } = terrain.params;
   const { heights, cellSize, originX, originZ } = terrain;
   const count = n * n;
@@ -193,7 +193,6 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
     }
   }
 
-  const material = createTerrainMaterial(textures, palette);
   const group = new THREE.Group();
   group.name = 'terrain';
 
@@ -346,7 +345,7 @@ function edgeRing(cells: number): number[] {
   return out;
 }
 
-function createTerrainMaterial(textures: TerrainTextures, palette: Palette): THREE.MeshStandardMaterial {
+export function createTerrainMaterial(textures: TerrainTextures, palette: Palette): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   const ramps = TERRAIN_LAYERS.map((layer) => rampColors(palette.terrain[layer]));
   const uniforms = {

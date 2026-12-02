@@ -5,14 +5,7 @@ import { applyPaletteToCss, palette } from './theme/palette.ts';
 import { createHud } from './hud/hud.ts';
 import { optionsFromUrl, startGame } from './game.ts';
 
-/**
- * Unset: the local wrangler dev server. Empty: the page's own origin (prod,
- * where the Worker serves the client too).
- */
-const SERVER_URL =
-  import.meta.env.VITE_SERVER_URL === undefined
-    ? 'http://localhost:8787'
-    : import.meta.env.VITE_SERVER_URL || window.location.origin;
+const SERVER_URL = import.meta.env.VITE_SERVER_URL || window.location.origin;
 
 applyPaletteToCss(palette);
 

@@ -23,28 +23,9 @@ Players spread across 8 jungle islands and have 30 minutes to scavenge parts, fi
 | 20–30 min | Collapse | Earthquakes, fires, storms, islands break apart |
 | 30:00 | World ends | Everyone still on the globe loses |
 
-## Tech stack
+## Tech stack and repository layout
 
-- **Client:** Three.js · Vite · TypeScript · Rapier physics · custom input layer (pointer lock, keyboard, gamepad)
-- **Server:** Cloudflare Workers + Durable Objects (one authoritative match per DO, SQLite checkpoints)
-- **Shared:** deterministic simulation package that runs on the server as the authority and on the client for prediction
-- **Data:** Supabase (Postgres + Auth), Cloudflare Queues, R2 for assets
-- **Content:** zod-validated, data-driven definitions for escapes, faults, wildlife, weapons and items
-
-## Repo layout
-
-```
-apps/
-  client/      Vite + Three.js game client
-  server/      Cloudflare Worker + Durable Objects
-packages/
-  shared/      protocol, constants
-  sim/         deterministic simulation (server authority + client prediction)
-  content/     escapes, wildlife, weapons, items, loot (schema-validated)
-tools/         bot clients, asset pipeline scripts
-supabase/      config + migrations
-docs/          game design document
-```
+The browser runs Three.js r187 over WebGL 2 with a Vite and TypeScript client, a DOM HUD, and native pointer lock and gamepad input. The Worker uses a SQLite-backed Durable Object per online match. The TypeScript simulation supplies both the authoritative server tick and client prediction. See the [engineering audit](docs/engineering-audit.md) for the full layout, profiling setup, graphics tradeoffs, and searchable source snapshot.
 
 ## Getting started
 
@@ -52,7 +33,7 @@ Requires Node 24+ (see `.nvmrc`) and pnpm 12.
 
 ```sh
 pnpm install
-pnpm dev          # client at http://localhost:5173, server at http://localhost:8787
+pnpm dev          # open http://localhost:5173 for the game, health and match sockets
 ```
 
 | Command | |
@@ -69,8 +50,10 @@ Click the page to capture the mouse (or press any gamepad button). WASD / left s
 
 URL options: `?seed=7` picks a different island, `?t=12` starts the clock at minute 12. `?match=test&name=Ann` joins a named match on the local server instead (open it in two browsers to see each other move). In dev builds the console has `nearshore.teleport(x, z)`, `nearshore.setMinute(m)`, `nearshore.give('fuel_can')` and more (see CLAUDE.md).
 
-The client talks to `http://localhost:8787` by default. Set `VITE_SERVER_URL` in `apps/client/.env.local` to point it at a deployed server.
+The client uses the page's origin. Local Vite proxies game API and WebSocket requests to Wrangler on loopback port 8787. Set `VITE_SERVER_URL` in `apps/client/.env.local` when using an external Worker.
+
+Use `?quality=performance` for a 1× resolution cap, `?quality=high` for sharper Retina rendering and shadows, or omit it for balanced. Press `F3` or use `?stats=1` to see frame timings and draw counters.
 
 ## Assets & credits
 
-Art comes from free, permissively licensed packs (CC0 first, with Quaternius as the style anchor). Every third-party asset is credited in [assets/CREDITS.md](assets/CREDITS.md).
+The landscape uses CC0 photo scans and procedural trees and grass. Every third-party asset is credited in [assets/CREDITS.md](assets/CREDITS.md).

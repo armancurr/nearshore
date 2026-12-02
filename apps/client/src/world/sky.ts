@@ -193,7 +193,6 @@ export function createSky(scene: THREE.Scene, palette: Palette) {
 
   const light = new THREE.DirectionalLight();
   light.castShadow = true;
-  light.shadow.mapSize.set(2048, 2048);
   light.shadow.bias = -0.0004;
   light.shadow.normalBias = 0.04;
   Object.assign(light.shadow.camera, {

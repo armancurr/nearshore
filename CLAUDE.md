@@ -14,7 +14,7 @@ First-person multiplayer survival / escape race. **The design source of truth is
 
 ```sh
 pnpm install
-pnpm dev            # client (Vite, :5173) + server (wrangler dev, :8787)
+pnpm dev            # browser on :5173, Vite proxies API and WebSocket traffic to Wrangler on loopback :8787
 pnpm typecheck      # tsc in every workspace (TypeScript 7)
 pnpm test           # vitest across packages/*
 pnpm build          # client bundle + server dry-run bundle
