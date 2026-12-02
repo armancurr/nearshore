@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { Palette } from '../theme/palette.ts';
-import { GROUND_ATLAS_GLSL, groundAtlasUniforms, type GroundAtlas } from './ground-atlas.ts';
+import { GRASS_CEILING, GROUND_ATLAS_GLSL, groundAtlasUniforms, type GroundAtlas } from './ground-atlas.ts';
 import type { WaterLighting } from './water.ts';
+import { BEACH_GRASS_START } from './coastal-surface.ts';
+import { SEA_LEVEL } from '@nearshore/sim';
 
 /**
  * GPU grass (§3.1 realism): individual blades planted around the camera.
@@ -38,6 +40,12 @@ const RINGS: readonly Ring[] = [
 
 /** Blend band between rings and at the far edge, in meters. */
 const HANDOFF = 5;
+const TILES_ACROSS = 8;
+
+interface GrassTile {
+  mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.MeshLambertMaterial>;
+  bounds: THREE.Box3;
+}
 
 export function createGrassField(ground: GroundAtlas, palette: Palette, spacingScale: number, detail: boolean) {
   const g = palette.grass;
@@ -48,6 +56,11 @@ export function createGrassField(ground: GroundAtlas, palette: Palette, spacingS
   const atlas = groundAtlasUniforms(ground);
   const group = new THREE.Group();
   group.name = 'grass-field';
+  const tiledRings: { spacing: number; tiles: GrassTile[] }[] = [];
+  const projectionView = new THREE.Matrix4();
+  const frustum = new THREE.Frustum();
+  const origin = new THREE.Vector3();
+  const bounds = new THREE.Box3();
 
   const shared = {
     uTime: time,
@@ -61,8 +74,9 @@ export function createGrassField(ground: GroundAtlas, palette: Palette, spacingS
   };
 
   for (const ring of RINGS) {
-    const spacing = ring.spacing * spacingScale;
-    const grid = Math.ceil(ring.grid / spacingScale / 2) * 2;
+    const stems = ring.inner === 0 ? 3 : 2;
+    const spacing = ring.spacing * spacingScale * Math.sqrt(stems);
+    const grid = Math.ceil(ring.grid * ring.spacing / spacing / 2) * 2;
     const segments = detail && ring.inner === 0 ? ring.segments + 1 : ring.segments;
     // Lambert: blades are matte; a specular sky sheen turns a meadow steel-grey.
     const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
@@ -70,6 +84,8 @@ export function createGrassField(ground: GroundAtlas, palette: Palette, spacingS
       Object.assign(shader.uniforms, shared, {
         uSpacing: { value: spacing },
         uGrid: { value: grid },
+        uStems: { value: stems },
+        uBeachGrass: { value: SEA_LEVEL + BEACH_GRASS_START },
         uRing: { value: new THREE.Vector4(ring.inner, ring.outer, HANDOFF, ring.widen * spacingScale) },
       });
       Object.assign(shader.defines ?? (shader.defines = {}), atlas.defines);
@@ -100,29 +116,62 @@ export function createGrassField(ground: GroundAtlas, palette: Palette, spacingS
     };
     material.customProgramCacheKey = () => `nearshore-grass-${detail}`;
 
-    const mesh = new THREE.Mesh(createBladeGeometry(segments, grid * grid), material);
-    mesh.frustumCulled = false;
-    mesh.receiveShadow = true;
-    mesh.castShadow = false;
-    mesh.name = `grass-ring-${ring.spacing}`;
-    group.add(mesh);
+    const tiles: GrassTile[] = [];
+    const tileSize = Math.ceil(grid / TILES_ACROSS);
+    for (let z = 0; z < grid; z += tileSize) {
+      for (let x = 0; x < grid; x += tileSize) {
+        const width = Math.min(tileSize, grid - x);
+        const height = Math.min(tileSize, grid - z);
+        const mesh = new THREE.Mesh(createBladeGeometry(segments, stems * width * height, x, z, width), material);
+        mesh.frustumCulled = false;
+        mesh.receiveShadow = true;
+        const minX = (x - grid / 2) * spacing;
+        const minZ = (z - grid / 2) * spacing;
+        // Allow for root jitter and the full wind bend at the tile edges.
+        tiles.push({mesh, bounds: new THREE.Box3(
+          new THREE.Vector3(minX - 1, SEA_LEVEL + BEACH_GRASS_START - 1, minZ - 1),
+          new THREE.Vector3(minX + width * spacing + 1, GRASS_CEILING + 2, minZ + height * spacing + 1),
+        )});
+        group.add(mesh);
+      }
+    }
+    tiledRings.push({ spacing, tiles });
   }
 
   return {
     group,
-    update(seconds: number, lighting: Pick<WaterLighting, 'lightDir' | 'lightColor'>, storm: number) {
+    update(camera: THREE.PerspectiveCamera, seconds: number, lighting: Pick<WaterLighting, 'lightDir' | 'lightColor'>, storm: number) {
       time.value = seconds;
       wind.value = 1 + storm * 1.3;
       if (detail) {
         sunDirection.value.copy(lighting.lightDir);
         sunColor.value.copy(lighting.lightColor);
       }
+      // The shader keeps the same world-space lattice. Omit only draws outside the main view.
+      projectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(projectionView);
+      for (const { spacing, tiles } of tiledRings) {
+        origin.set(Math.floor(camera.position.x / spacing) * spacing, 0, Math.floor(camera.position.z / spacing) * spacing);
+        for (const tile of tiles) {
+          tile.mesh.visible = frustum.intersectsBox(bounds.copy(tile.bounds).translate(origin));
+        }
+      }
+    },
+    dispose() {
+      const materials = new Set<THREE.Material>();
+      for (const { tiles } of tiledRings) {
+        for (const { mesh } of tiles) {
+          mesh.geometry.dispose();
+          materials.add(mesh.material);
+        }
+      }
+      for (const material of materials) material.dispose();
     },
   };
 }
 
 /** One blade: (side, t) per vertex in `position.xy`; the shader does the rest. */
-function createBladeGeometry(segments: number, count: number): THREE.InstancedBufferGeometry {
+function createBladeGeometry(segments: number, count: number, x: number, z: number, width: number): THREE.InstancedBufferGeometry {
   const positions: number[] = [];
   const index: number[] = [];
   for (let s = 0; s < segments; s++) {
@@ -138,6 +187,9 @@ function createBladeGeometry(segments: number, count: number): THREE.InstancedBu
   index.push(last, last + 1, segments * 2);
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const tile = new Float32Array(positions.length);
+  for (let i = 0; i < tile.length; i += 3) tile.set([x, z, width], i);
+  geometry.setAttribute('aTile', new THREE.BufferAttribute(tile, 3));
   geometry.setIndex(index);
   geometry.instanceCount = count;
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
@@ -150,12 +202,15 @@ const VERTEX_PARS = /* glsl */ `
   uniform float uGrassWind;
   uniform float uSpacing;
   uniform int uGrid;
+  uniform int uStems;
+  uniform float uBeachGrass;
   uniform vec4 uRing;
   uniform vec3 uRoot;
   uniform vec3 uMid;
   uniform vec3 uTip;
   uniform vec3 uDryRoot;
   uniform vec3 uDryTip;
+  attribute vec3 aTile;
   varying vec3 vGrassColor;
   #ifdef GRASS_DETAIL
     uniform vec3 uGrassSunDirection;
@@ -193,25 +248,31 @@ const VERTEX_PARS = /* glsl */ `
     #ifdef GRASS_DETAIL
       vGrassTransmission = vec3(0.0);
     #endif
-    int gid = gl_InstanceID;
-    ivec2 lattice = ivec2(gid % uGrid, gid / uGrid) - uGrid / 2;
+    int gid = gl_InstanceID / uStems;
+    int stem = gl_InstanceID % uStems;
+    int tileWidth = int(aTile.z);
+    ivec2 lattice = ivec2(aTile.xy) + ivec2(gid % tileWidth, gid / tileWidth) - uGrid / 2;
     ivec2 cell = ivec2(floor(cameraPosition.xz / uSpacing)) + lattice;
     vec3 h1 = hash3(cell, 7u);
-    vec3 h2 = hash3(cell, 13u);
-    vec2 rootXZ = (vec2(cell) + h1.xy) * uSpacing;
-    float dist = distance(rootXZ, cameraPosition.xz);
+    vec3 h2 = hash3(cell, 13u + uint(stem) * 23u);
+    vec2 center = (vec2(cell) + h1.xy) * uSpacing;
+    float dist = distance(center, cameraPosition.xz);
     // Reject the square's corners and empty ground before evaluating patch noise,
     // then skip wind, height lookup and lighting for every discarded blade.
-    float edgeDistance = dist + (h2.z - 0.5) * uRing.z;
+    float edgeDistance = dist + (h1.z - 0.5) * uRing.z;
     if (edgeDistance > uRing.y - 0.5 * uRing.z ||
         (uRing.x > 0.0 && edgeDistance < uRing.x - 0.5 * uRing.z)) return;
-    vec2 ground = groundSample(rootXZ);
-    if (ground.y <= 0.0) return;
-    float lush = patchNoise(rootXZ / 7.0, 3u);
-    float tuft = smoothstep(0.29, 0.75, patchNoise(rootXZ / 1.7, 31u));
+    vec2 ground = groundSample(center);
+    if (ground.y <= 0.0 || ground.x < uBeachGrass) return;
+    float lush = patchNoise(center / 7.0, 3u);
+    float tuft = smoothstep(0.29, 0.75, patchNoise(center / 1.7, 31u));
     float density = clamp(sqrt(ground.y) * mix(0.22, 1.55, tuft) * mix(0.62, 1.15, lush), 0.0, 0.96);
     if (h1.z > density) return;
-    float dry = smoothstep(0.55, 0.85, patchNoise(rootXZ / 23.0, 5u));
+    if (stem == 2 && h2.z > 0.4 + tuft * 0.6) return;
+    vec2 rootXZ = center + (h2.xy - 0.5) * min(uSpacing * 0.65, 0.095);
+    float rootHeight = groundMeshHeight(rootXZ);
+    if (rootHeight < uBeachGrass) return;
+    float dry = smoothstep(0.63, 0.88, patchNoise(center / 23.0, 5u));
 
     float height = mix(0.17, 0.7, h2.x * h2.x) * mix(0.66, 1.15, lush) * mix(0.82, 1.12, tuft);
     float width = mix(0.008, 0.015, h2.y) * uRing.w;
@@ -230,7 +291,7 @@ const VERTEX_PARS = /* glsl */ `
     // Quadratic Bézier from the root, up, then over toward the lean.
     float t = blade.y;
     // On the drawn triangles, a little under: the half-float heights are good to a few cm.
-    vec3 base = vec3(rootXZ.x, groundMeshHeight(rootXZ) - 0.06, rootXZ.y);
+    vec3 base = vec3(rootXZ.x, rootHeight - 0.06, rootXZ.y);
     vec3 p1 = base + vec3(0.0, height, 0.0);
     vec3 p2 = base + vec3(0.0, height * (1.0 - lean * 0.45), 0.0) + leanDir * height * lean;
     float u = 1.0 - t;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SEA_LEVEL, smoothstep, type SkyState, type WeatherState } from '@nearshore/sim';
+import { smoothstep, type SkyState, type WeatherState } from '@nearshore/sim';
 import type { LightingKey, Palette } from '../theme/palette.ts';
 
 /** Half-size of the sun's shadow box around the player, in meters. */
@@ -76,6 +76,8 @@ const skyFragment = /* glsl */ `
   uniform float uCloudCover;
   uniform vec2 uCloudDrift;
   uniform float uShaftDensity;
+  uniform float uImmersion;
+  uniform vec3 uUnderwater;
   varying vec3 vDir;
 
   float hash(vec2 p) {
@@ -99,6 +101,10 @@ const skyFragment = /* glsl */ `
     }
     return v;
   }
+  float lowerCloud(vec2 uv) {
+    float broad = valueNoise(uv * 0.39 + vec2(13.8, 5.4));
+    return cloudFbm(uv * (0.88 + broad * 0.22)) + (broad - 0.5) * 0.17;
+  }
   vec2 cloudPlane(vec3 dir) {
     return dir.xz / (max(dir.y, 0.0) + 0.08) * 0.9 + uCloudDrift;
   }
@@ -112,10 +118,10 @@ const skyFragment = /* glsl */ `
     for (int i = 0; i < 5; i++) {
       float stepAlong = 0.18 + float(i) * 0.14;
       vec3 path = normalize(mix(d, source, stepAlong));
-      float cloud = cloudFbm(cloudPlane(path));
+      float cloud = lowerCloud(cloudPlane(path));
       visibility += (1.0 - smoothstep(threshold - 0.1, threshold + 0.12, cloud)) * (1.0 - stepAlong);
     }
-    float localGap = 1.0 - smoothstep(threshold - 0.1, threshold + 0.12, cloudFbm(cloudPlane(d)));
+    float localGap = 1.0 - smoothstep(threshold - 0.1, threshold + 0.12, lowerCloud(cloudPlane(d)));
     float contrast = max(visibility * 0.38 - localGap * 0.65, 0.0);
     return contrast * pow(alignment, 11.0) * smoothstep(0.0, 0.045, source.y);
   }
@@ -126,7 +132,10 @@ const skyFragment = /* glsl */ `
     vec3 col = mix(uHorizon, uTop, pow(h, 0.4));
 
     float sd = dot(d, uSunDir);
-    col += uSunColor * (smoothstep(0.9986, 0.9992, sd) * 3.0 + pow(max(sd, 0.0), 48.0) * 0.3) * uSunVis;
+    float sunAngle = max(sd, 0.0);
+    float sunDisc = smoothstep(0.99990, 0.999965, sd) * 4.6;
+    float sunGlare = pow(sunAngle, 360.0) * 0.8 + pow(sunAngle, 92.0) * 0.16;
+    col += uSunColor * (sunDisc + sunGlare) * uSunVis;
 
     float md = dot(d, uMoonDir);
     col += uMoonColor * smoothstep(0.9991, 0.9995, md) * uMoonVis;
@@ -138,17 +147,18 @@ const skyFragment = /* glsl */ `
     // Clouds: a drifting fbm sheet on a virtual plane above the island.
     if (d.y > 0.0) {
       vec2 uv = cloudPlane(d);
-      float n = cloudFbm(uv);
+      float n = lowerCloud(uv);
       float threshold = 1.0 - uCloudCover * 0.75;
-      float cover = smoothstep(threshold - 0.08, threshold + 0.12, n);
+      float cover = smoothstep(threshold - 0.055, threshold + 0.105, n);
       // Thicker cores are darker underneath; the side facing the sun lights up.
       float thick = smoothstep(threshold, threshold + 0.35, n);
       float toSun = pow(max(dot(d, uSunDir), 0.0), 6.0) * uSunVis;
-      float litEdge = max(0.0, n - cloudFbm(uv + uSunDir.xz * 0.13));
-      vec3 cloud = mix(uCloudLit, uCloudShade, thick * 0.75) + uSunColor * toSun * (0.25 + litEdge * 0.65);
+      float litEdge = max(0.0, n - lowerCloud(uv + uSunDir.xz * 0.19));
+      float shadowBase = thick * mix(0.8, 0.48, smoothstep(0.12, 0.88, d.y));
+      vec3 cloud = mix(uCloudLit, uCloudShade, shadowBase) + uSunColor * toSun * (0.18 + litEdge * 0.78);
       cover *= smoothstep(0.0, 0.12, d.y);
       vec2 upperUv = d.xz / (d.y + 0.18) * 1.75 + uCloudDrift * 1.42 + vec2(8.1, 17.6);
-      float wisps = smoothstep(0.46, 0.74, cloudFbm(upperUv)) * smoothstep(0.0, 0.17, d.y);
+      float wisps = smoothstep(0.5, 0.78, cloudFbm(upperUv * vec2(0.62, 1.45))) * smoothstep(0.0, 0.17, d.y);
       col = mix(col, uCloudLit, wisps * (0.16 + 0.20 * uCloudCover));
       col = mix(col, cloud, cover * 0.92);
       if (uShaftDensity > 0.02) {
@@ -159,6 +169,9 @@ const skyFragment = /* glsl */ `
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
+    // Match Three's terrain fog, which blends to the working-space fog color
+    // independently of tone mapping.
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uUnderwater, uImmersion);
     #include <colorspace_fragment>
   }
 `;
@@ -198,6 +211,8 @@ export function createSky(scene: THREE.Scene, palette: Palette, detail: boolean)
     uCloudCover: { value: palette.cloudCover },
     uShaftDensity: { value: 0 },
     uCloudDrift: { value: new THREE.Vector2() },
+    uImmersion: { value: 0 },
+    uUnderwater: { value: underwaterColor },
   };
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(1, 32, 16),
@@ -223,14 +238,16 @@ export function createSky(scene: THREE.Scene, palette: Palette, detail: boolean)
   scene.add(hemi);
 
   const light = new THREE.DirectionalLight();
+  const shadowRange = detail ? 92 : SHADOW_RANGE;
   light.castShadow = true;
   light.shadow.bias = -0.0004;
-  light.shadow.normalBias = 0.04;
+  light.shadow.normalBias = 0.06;
+  light.shadow.radius = 1.4;
   Object.assign(light.shadow.camera, {
-    left: -SHADOW_RANGE,
-    right: SHADOW_RANGE,
-    top: SHADOW_RANGE,
-    bottom: -SHADOW_RANGE,
+    left: -shadowRange,
+    right: shadowRange,
+    top: shadowRange,
+    bottom: -shadowRange,
     near: 1,
     far: 400,
   });
@@ -240,6 +257,8 @@ export function createSky(scene: THREE.Scene, palette: Palette, detail: boolean)
   scene.add(light, light.target);
 
   const lightDir = new THREE.Vector3();
+  const shadowRight = new THREE.Vector3();
+  const shadowUp = new THREE.Vector3();
   let lastSeconds = 0;
   /** Current sky and light, for materials that shade themselves (the sea). */
   const lighting = {
@@ -255,10 +274,10 @@ export function createSky(scene: THREE.Scene, palette: Palette, detail: boolean)
     lighting,
     /**
      * @param focus Where the player is: the dome and shadow box follow it.
-     * @param camera Used for the underwater check.
+     * @param immersion Blend across the animated water surface.
      * @param seconds Wall-clock seconds, for cloud drift.
      */
-    update(state: SkyState, camera: THREE.Camera, focus: THREE.Vector3, seconds: number, weather: WeatherState, flash = 0) {
+    update(state: SkyState, immersion: number, focus: THREE.Vector3, seconds: number, weather: WeatherState, flash = 0) {
       const sunY = state.sunDir.y;
       const twilightKey = state.morning ? keys.dawn : keys.dusk;
       lerpKey(scratch, keys.night, twilightKey, smoothstep(-0.25, -0.02, sunY));
@@ -311,26 +330,30 @@ export function createSky(scene: THREE.Scene, palette: Palette, detail: boolean)
       lighting.lightColor.copy(light.color).multiplyScalar(light.intensity);
       lighting.ambient.copy(hemi.color).multiplyScalar(hemi.intensity);
 
-      // Shadow box follows the player, snapped to whole meters to limit shimmer.
-      light.target.position.set(Math.round(focus.x), Math.round(focus.y), Math.round(focus.z));
+      // Snap the box in light space by actual shadow texels instead of whole world meters.
+      shadowRight.set(lightDir.z, 0, -lightDir.x).normalize();
+      shadowUp.crossVectors(lightDir, shadowRight).normalize();
+      const texel = 2 * shadowRange / light.shadow.mapSize.x;
+      const lx = focus.dot(shadowRight);
+      const ly = focus.dot(shadowUp);
+      light.target.position.copy(focus)
+        .addScaledVector(shadowRight, Math.round(lx / texel) * texel - lx)
+        .addScaledVector(shadowUp, Math.round(ly / texel) * texel - ly);
       light.position.copy(light.target.position).addScaledVector(lightDir, 200);
 
-      const underwater = camera.position.y < SEA_LEVEL;
-      if (underwater) {
-        fog.color.copy(underwaterColor);
-        fog.near = 0;
-        fog.far = palette.water.underwaterFar;
-      } else {
-        // Fog banks and rain pull the fog in; a bank also greys it.
-        const murk = Math.min(1, weather.fog);
-        fog.color.copy(current.skyHorizon).lerp(fogBank, murk * (0.12 + 0.58 * state.daylight));
-        fog.near = THREE.MathUtils.lerp(current.fogNear, 5, murk);
-        const clearDistance = current.fogFar * (1 + (detail ? state.daylight * 0.35 : 0));
-        fog.far = THREE.MathUtils.lerp(clearDistance, 75, Math.pow(murk, 0.8)) * (1 - weather.rain * 0.35);
-        uniforms.uHorizon.value.copy(fog.color);
-        uniforms.uTop.value.lerp(fog.color, murk * 0.75);
-      }
-      dome.visible = !underwater;
+      // Keep the sky present during the surface crossing, with the same medium as terrain fog.
+      const murk = Math.min(1, weather.fog);
+      fog.color.copy(current.skyHorizon).lerp(fogBank, murk * (0.08 + 0.3 * state.daylight));
+      fog.near = THREE.MathUtils.lerp(current.fogNear, Math.min(current.fogNear, 26), murk);
+      const clearDistance = current.fogFar * (1 + (detail ? state.daylight * 0.35 : 0));
+      const bankDistance = Math.min(clearDistance, THREE.MathUtils.lerp(190, 360, state.daylight));
+      fog.far = THREE.MathUtils.lerp(clearDistance, bankDistance, murk * 0.82) * (1 - weather.rain * 0.22);
+      uniforms.uHorizon.value.copy(fog.color);
+      uniforms.uTop.value.lerp(fog.color, murk * 0.28);
+      uniforms.uImmersion.value = immersion;
+      fog.color.lerp(underwaterColor, immersion);
+      fog.near *= 1 - immersion;
+      fog.far = THREE.MathUtils.lerp(fog.far, palette.water.underwaterFar, immersion);
     },
   };
 }

@@ -11,4 +11,4 @@ export const SIM_TICK_MS = 1000 / SIM_TICK_HZ;
 export const MATCH_DURATION_MS = 30 * 60 * 1000;
 
 /** Inventory slots per player (§5.4). Big items (fuel can, gas canister) take two. */
-export const INVENTORY_SLOTS = 6;
+export const INVENTORY_SLOTS = 5;

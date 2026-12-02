@@ -35,7 +35,7 @@ Phases from [docs/game-plan.md §10](docs/game-plan.md#10-build-plan-fast-phased
 
 ## Phase 2 — Scavenge
 
-- [x] Interact (E), pickups, slot-based inventory, HUD: 6-slot hotbar (big items take 2), pick up with E, drop with G, 1–6 / wheel / D-pad to select; rules in `sim/inventory.ts` + `sim/pickups.ts` (aim targeting, drop position, deterministic loose items along trails); items are content definitions with Poly Haven prop scans (`props.glb`, `tools/assets/build-props.ts`) or procedural props, gradient-mapped per item; held item drawn in its own pass (`client/player/viewmodel.ts`); hotbar icons rendered from the models
+- [x] Interact (E), pickups, slot-based inventory, HUD: 5-slot hotbar (big items take 2), pick up with E, drop with G, 1–5 / wheel / D-pad to select; rules in `sim/inventory.ts` + `sim/pickups.ts` (aim targeting, drop position, deterministic loose items along trails); items are content definitions with Poly Haven prop scans (`props.glb`, `tools/assets/build-props.ts`) or procedural props, gradient-mapped per item; held item drawn in its own pass (`client/player/viewmodel.ts`); hotbar icons rendered from the models
 - [x] Crates and wrecks with random loot tables (content definitions) — done in Phase 8
 - [ ] Readable guide notes — moved to Phase 8; inspect shows what each repair needs meanwhile
 
@@ -127,3 +127,7 @@ Local play now uses one browser origin for the client, health and dev match sock
 The Ultra pass adds 2K terrain scans, reflected shoreline water, finer grass blades, sharper model textures, and a daylight and fog palette that keeps surface details visible. Shared character movement adds wading drag, damped buoyancy, and controlled exits onto beaches.
 
 The coast and atmosphere pass adds shared wave run-up, wet-sand response, shoreline debris and scrub, a higher-detail Ultra rocks and driftwood pack, wind-driven leaf and cloud variation, sun and moon shafts, and extended clear-weather draw distance.
+
+The next coastal pass adds smaller, grouped beach wash, one shared animated waterline for swimming fog and shading, bounded footprints and wakes, dune grass tufts, close-range rock and gravel relief, species-specific leaf palettes, and steadier distant shadows. Motorboats return with railings, fenders and a clothed coastal rider.
+
+The opening screen previews the coast while assets and shaders load, then fades to a live camera orbit. The solo match starts when the player enters. The in-game clock and weather sit in the upper right and the five-slot hotbar stays centered at the bottom. A small ambient bird flock appears in fair daylight. Water filters distant waves and reflections to reduce shimmer while moving, while grass keeps its density and skips tiles outside the camera view.

@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="preload" as="image" href="/src/assets/opening-coast.jpg" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/icon-512.png" />
     <title>Nearshore</title>
@@ -10,11 +12,13 @@
   <body>
     <canvas id="scene"></canvas>
 
-    <div id="hud">
+    <div id="hud" data-opening>
       <div class="hud-clock" aria-live="off">
         <span id="clock-time">30:00</span>
-        <span id="clock-phase" data-phase="day">Day</span>
-        <span id="clock-weather" data-weather="clear">Clear</span>
+        <span class="clock-conditions">
+          <span id="clock-phase" data-phase="day">Day</span>
+          <span id="clock-weather" data-weather="clear">Clear</span>
+        </span>
         <span id="clock-scale" hidden></span>
       </div>
       <div id="net" class="hud-net" hidden aria-live="polite"></div>
@@ -60,7 +64,11 @@
       <div class="overlay-card">
         <h1>NEARSHORE</h1>
         <p class="tagline">Eight strangers. One dying world. One seat off the globe.</p>
-        <p id="overlay-action" class="overlay-action">Loading…</p>
+        <p id="overlay-action" class="overlay-action" role="status">Loading the world…</p>
+        <progress class="overlay-progress" aria-labelledby="overlay-action"></progress>
+        <button id="play" type="button" hidden>Play</button>
+        <details class="overlay-details">
+          <summary>Controls and connection</summary>
         <dl class="controls">
           <div><dt>Move</dt><dd>W A S D · left stick</dd></div>
           <div><dt>Look</dt><dd>Mouse · right stick</dd></div>
@@ -69,7 +77,7 @@
           <div><dt>Pick up</dt><dd>E · X</dd></div>
           <div><dt>Repair</dt><dd>Hold E · X at a fault</dd></div>
           <div><dt>Drop</dt><dd>G · D-pad down</dd></div>
-          <div><dt>Slots</dt><dd>1–6 · wheel · D-pad ◀ ▶ / RB</dd></div>
+          <div><dt>Slots</dt><dd>1–5 · wheel · D-pad ◀ ▶ / RB</dd></div>
           <div><dt>Faults</dt><dd>Tab · Select</dd></div>
           <div><dt>Map</dt><dd>M · D-pad ▲</dd></div>
           <div><dt>Pause</dt><dd>Esc · Start</dd></div>
@@ -80,6 +88,7 @@
           <div><dt>Protocol</dt><dd id="protocol-version"></dd></div>
           <div><dt>Content</dt><dd id="content-hash"></dd></div>
         </dl>
+        </details>
       </div>
     </div>
 

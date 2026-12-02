@@ -63,6 +63,7 @@ export function createHud() {
   const debug = $('debug');
   const overlay = $('overlay');
   const overlayAction = $('overlay-action');
+  const playButton = $<HTMLButtonElement>('play');
   const prompt = $('prompt');
   const promptKey = $('prompt-key');
   const promptText = $('prompt-text');
@@ -142,12 +143,15 @@ export function createHud() {
       hudRoot.setAttribute('data-ended', '');
     },
     /** Shows the pause/start overlay when not playing. */
-    setPlaying(playing: boolean) {
+    setPlaying(playing: boolean, started = false) {
       overlay.hidden = playing;
       crosshair.hidden = !playing;
+      hudRoot.toggleAttribute('data-opening', !started);
       if (!playing) {
         overlay.dataset.state = 'ready';
-        overlayAction.textContent = 'Click to play · or press any button on a gamepad';
+        overlayAction.textContent = started ? 'Paused' : '';
+        playButton.hidden = false;
+        playButton.textContent = started ? 'Resume' : 'Play';
       }
     },
     setClock(elapsedMs: number, timeScale: number) {

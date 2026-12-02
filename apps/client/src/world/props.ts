@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetUrl } from '../render/asset-url.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -14,7 +15,7 @@ import { applyRecolor } from './recolor.ts';
  * y = 0. Scanned textures are gradient-mapped onto the item's palette ramp.
  */
 
-export const PROPS_URL = `${import.meta.env.BASE_URL}assets/props/props.glb`;
+export const PROPS_URL = assetUrl('props/props.glb');
 
 export interface ItemModels {
   /** A new instance of the item's model (geometry and materials are shared). */

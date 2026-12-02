@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetUrl } from '../render/asset-url.ts';
 import {
   islandForestField,
   createNoise2D,
@@ -10,7 +11,7 @@ import {
   type Terrain,
 } from '@nearshore/sim';
 import type { Palette } from '../theme/palette.ts';
-import { COASTAL_SURFACE_GLSL } from './coastal-surface.ts';
+import { BEACH_GRASS_START, COASTAL_SURFACE_GLSL } from './coastal-surface.ts';
 import { luminanceStats, rampColors, RECOLOR_GLSL, type LuminanceStats } from './recolor.ts';
 
 /**
@@ -67,8 +68,6 @@ const LODS: readonly { step: number; distance: number }[] = [
 const LOD_HYSTERESIS = 0.08;
 /** Skirt depth on top of the measured edge gap, in meters. */
 const SKIRT_MARGIN = 0.6;
-export const TERRAIN_TEXTURE_URL = `${import.meta.env.BASE_URL}assets/terrain/`;
-const ULTRA_TEXTURE_URL = `${import.meta.env.BASE_URL}assets/terrain-ultra/`;
 
 export interface TerrainTextures {
   albedo: THREE.DataArrayTexture;
@@ -83,13 +82,13 @@ export async function loadTerrainTextures(
   detail: boolean,
 ): Promise<TerrainTextures> {
   const size = detail ? 2048 : 1024;
-  const baseUrl = detail ? ULTRA_TEXTURE_URL : TERRAIN_TEXTURE_URL;
+  const directory = detail ? 'terrain-ultra' : 'terrain';
   const stats: LuminanceStats[] = [];
   const load = async (kind: 'albedo' | 'normal', colorSpace: THREE.ColorSpace) => {
     const layerBytes = size * size * 4;
     const data = new Uint8Array(layerBytes * TERRAIN_LAYERS.length);
     await Promise.all(TERRAIN_LAYERS.map(async (layer, i) => {
-      const pixels = await loadPixels(`${baseUrl}${layer}_${kind}.webp`, size);
+      const pixels = await loadPixels(assetUrl(`${directory}/${layer}_${kind}.webp`), size);
       if (kind === 'albedo') stats[i] = luminanceStats(pixels, detail ? 14 : 7);
       data.set(pixels, i * layerBytes);
     }));
@@ -175,7 +174,7 @@ export function createTerrainMesh(terrain: Terrain, material: THREE.MeshStandard
         smoothstep(29, 38, slopeDeg + edge * 7),
         smoothstep(summitY - 10, summitY + 2, y + edge * 8) * 0.6,
       );
-      const sand = smoothstep(2.7, 1.5, y + edge * 0.8);
+      const sand = 1 - smoothstep(SEA_LEVEL + BEACH_GRASS_START - 0.55, SEA_LEVEL + BEACH_GRASS_START + 1.1, y + edge * 0.45);
       const forestFloor = smoothstep(FOREST_THRESHOLD - 0.1, FOREST_THRESHOLD + 0.06, forest(x, z) + edge * 0.05);
       let rem = 1 - rock;
       const wSand = sand * rem;
@@ -445,11 +444,29 @@ vec2 terrainRotate(vec2 p) {
   return vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
 }
 
+// Short-range parallax from the native scan's height channel. Explicit
+// gradients keep the displaced lookup stable under camera motion.
+vec2 reliefUv(vec2 uv, vec2 dx, vec2 dy, vec3 eye, float layer, float amount) {
+  #ifdef TERRAIN_DETAIL
+    if (amount > 0.001) {
+      float height = textureGrad(uTerrainNormal, vec3(uv, layer), dx, dy).b;
+      return uv + eye.xy / max(abs(eye.z), 0.33) * (height - 0.5) * amount;
+    }
+  #endif
+  return uv;
+}
+
 // Top-down projection; textureGrad keeps mip selection valid inside branches.
 TerrainSample terrainPlanar(float layer, float tile, vec3 pos, vec3 dpx, vec3 dpy, vec3 N, float farMix) {
   vec2 uv = pos.xz / tile;
   vec2 gx = dpx.xz / tile;
   vec2 gy = dpy.xz / tile;
+  #ifdef TERRAIN_DETAIL
+    vec3 toEye = cameraPosition - pos;
+    float distanceToEye = length(toEye);
+    float relief = (layer > 3.5 ? 0.025 : 0.012) * (1.0 - smoothstep(2.0, 14.0, distanceToEye));
+    uv = reliefUv(uv, gx, gy, toEye.xzy / max(distanceToEye, 0.001), layer, relief);
+  #endif
   vec4 a = textureGrad(uTerrainAlbedo, vec3(uv, layer), gx, gy);
   vec4 n = textureGrad(uTerrainNormal, vec3(uv, layer), gx, gy);
   vec2 uv2 = terrainRotate(uv) * 0.29 + 0.37;
@@ -471,12 +488,24 @@ TerrainSample terrainTriplanar(float layer, float tile, vec3 pos, vec3 dpx, vec3
   vec3 p = pos / tile;
   vec3 gx = dpx / tile;
   vec3 gy = dpy / tile;
-  vec4 aX = textureGrad(uTerrainAlbedo, vec3(p.zy, layer), gx.zy, gy.zy);
-  vec4 aY = textureGrad(uTerrainAlbedo, vec3(p.xz, layer), gx.xz, gy.xz);
-  vec4 aZ = textureGrad(uTerrainAlbedo, vec3(p.xy, layer), gx.xy, gy.xy);
-  vec4 nX = textureGrad(uTerrainNormal, vec3(p.zy, layer), gx.zy, gy.zy);
-  vec4 nY = textureGrad(uTerrainNormal, vec3(p.xz, layer), gx.xz, gy.xz);
-  vec4 nZ = textureGrad(uTerrainNormal, vec3(p.xy, layer), gx.xy, gy.xy);
+  vec2 uvX = p.zy;
+  vec2 uvY = p.xz;
+  vec2 uvZ = p.xy;
+  #ifdef TERRAIN_DETAIL
+    vec3 toEye = cameraPosition - pos;
+    float distanceToEye = length(toEye);
+    vec3 eye = toEye / max(distanceToEye, 0.001);
+    float relief = 0.032 * (1.0 - smoothstep(3.0, 21.0, distanceToEye));
+    uvX = reliefUv(uvX, gx.zy, gy.zy, eye.zyx, layer, relief * smoothstep(0.1, 0.45, bw.x));
+    uvY = reliefUv(uvY, gx.xz, gy.xz, eye.xzy, layer, relief * smoothstep(0.1, 0.45, bw.y));
+    uvZ = reliefUv(uvZ, gx.xy, gy.xy, eye.xyz, layer, relief * smoothstep(0.1, 0.45, bw.z));
+  #endif
+  vec4 aX = textureGrad(uTerrainAlbedo, vec3(uvX, layer), gx.zy, gy.zy);
+  vec4 aY = textureGrad(uTerrainAlbedo, vec3(uvY, layer), gx.xz, gy.xz);
+  vec4 aZ = textureGrad(uTerrainAlbedo, vec3(uvZ, layer), gx.xy, gy.xy);
+  vec4 nX = textureGrad(uTerrainNormal, vec3(uvX, layer), gx.zy, gy.zy);
+  vec4 nY = textureGrad(uTerrainNormal, vec3(uvY, layer), gx.xz, gy.xz);
+  vec4 nZ = textureGrad(uTerrainNormal, vec3(uvZ, layer), gx.xy, gy.xy);
   vec2 tX = nX.xy * 2.0 - 1.0;
   vec2 tY = nY.xy * 2.0 - 1.0;
   vec2 tZ = nZ.xy * 2.0 - 1.0;
@@ -571,6 +600,9 @@ float damp = uRainWetness * mix(0.28, 0.85, smoothstep(0.15, 0.9, gN.y));
 wet = max(wet, damp);
 terrainAlbedo *= mix(1.0, 0.69, wet);
 terrainRough = mix(terrainRough, 0.33, wet * 0.78);
+// Broaden highlights when micro-detail would otherwise shimmer below a pixel.
+vec3 filteredNormalWidth = fwidth(terrainN);
+terrainRough = sqrt(min(1.0, terrainRough * terrainRough + dot(filteredNormalWidth, filteredNormalWidth) * 0.25));
 terrainAlbedo = mix(terrainAlbedo, uSeabedTint * 0.6, (1.0 - smoothstep(uSeaLevel - 4.0, uSeaLevel, tPos.y)) * 0.52);
 
 diffuseColor.rgb *= terrainAlbedo;

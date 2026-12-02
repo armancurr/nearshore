@@ -44,7 +44,10 @@ import { createTerrainMaterial, createTerrainMesh, loadTerrainTextures } from '.
 import { createGrassField } from './world/grass-field.ts';
 import { createGroundAtlas } from './world/ground-atlas.ts';
 import { buildVegetation, loadNatureModels, PLANTS_URL, ROCKS_URL, TREES_URL, ULTRA_ROCKS_URL } from './world/vegetation.ts';
-import { createWater } from './world/water.ts';
+import { createWater, swellHeight } from './world/water.ts';
+import { createFootprints } from './world/footprints.ts';
+import { createShoreBirds } from './world/shore-birds.ts';
+import { GROUND_DETAIL_LAYER } from './render/layers.ts';
 import { createPiers, loadMarinaModels } from './world/marina.ts';
 import { createVehicles, VEHICLE_KINDS, type Vehicle } from './world/vehicles.ts';
 import { warmUp } from './render/warmup.ts';
@@ -158,6 +161,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, quality.detail ? 2300 : 1500);
+  camera.layers.enable(GROUND_DETAIL_LAYER);
 
   const sky = createSky(scene, palette, quality.detail);
   const shadowSize = Math.min(quality.shadowSize, renderer.capabilities.maxTextureSize);
@@ -174,7 +178,13 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const water = createWater(groundAtlas, palette, quality.detail);
   scene.add(water.mesh);
   const grass = createGrassField(groundAtlas, palette, quality.grassSpacing, quality.detail);
+  grass.group.traverse((object) => object.layers.set(GROUND_DETAIL_LAYER));
   scene.add(grass.group);
+  const footprints = createFootprints(archipelago, palette);
+  footprints.mesh.layers.set(GROUND_DETAIL_LAYER);
+  scene.add(footprints.mesh);
+  const shoreBirds = createShoreBirds(seed, spawn, palette);
+  scene.add(shoreBirds.group);
 
   hud.setLoading('Loading terrain and vegetation…');
   const [terrainTextures, plantModels, rockModels, treeModels, itemModels, marinaModels] = await Promise.all([
@@ -186,7 +196,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     loadMarinaModels(anisotropy),
   ]);
   const terrainSurface = createTerrainMaterial(terrainTextures, palette, quality.detail);
-  const lodScale = quality.detail ? 1.2 : 1;
+  const lodScale = quality.detail ? 1.5 : 1;
   for (const island of archipelago.islands) scene.add(createTerrainMesh(island.terrain, terrainSurface.material, lodScale));
 
   const models = new Map([...plantModels, ...rockModels, ...treeModels]);
@@ -198,6 +208,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       lodScale,
       drawScale: quality.detail ? 1.35 : 1,
       reflections: quality.detail,
+      shadowScale: quality.detail ? 2.2 : 1,
     });
     scene.add(v.group);
     return v;
@@ -270,14 +281,17 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const input = new InputManager(canvas);
   /** Set once the match is decided; the loop keeps rendering the world behind the result screen. */
   let ended: MatchOutcome | null = null;
-  canvas.addEventListener('click', () => {
-    if (!ended) void input.requestPointerLock();
-  });
-  document.getElementById('overlay')?.addEventListener('click', () => void input.requestPointerLock());
+  let started = false;
+  const playButton = document.getElementById('play')!;
+  const requestPlay = () => {
+    if (!ended && !playButton.hidden) void input.requestPointerLock();
+  };
+  canvas.addEventListener('click', requestPlay);
+  playButton.addEventListener('click', requestPlay);
   input.onActiveChange((active) => {
-    if (!ended) hud.setPlaying(active);
+    started ||= active;
+    if (!ended) hud.setPlaying(active, started);
   });
-  hud.setPlaying(false);
 
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = canvas;
@@ -462,6 +476,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   let last = performance.now();
   const feet = new THREE.Vector3();
   const viewDir = new THREE.Vector3();
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let eyeHeight = NaN;
   const zero = { x: 0, y: 0 };
   /** Real seconds since liftoff, for the climb before the win screen. */
   let sinceLiftoff = 0;
@@ -470,6 +486,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
 
   /** The vehicle being driven, or null on foot. */
   let driving: Vehicle | null = null;
+  const lastWake = new THREE.Vector2(Infinity, Infinity);
+  let wakeSource: Vehicle | 'swimmer' | null = null;
   let lookIdle = 0;
   const chaseTarget = new THREE.Vector3();
   function board(index: number) {
@@ -556,7 +574,15 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     }
   };
 
+  // Preview a stretch of seeded coastline with the existing world renderer.
+  const islandCenter = archipelago.islandAt(spawn.x, spawn.z)?.terrain.center ?? mainIsland.center;
+  const bearing = Math.atan2(spawn.z - islandCenter.z, spawn.x - islandCenter.x);
+  const menuTarget = new THREE.Vector3(spawn.x, Math.max(spawn.y, SEA_LEVEL) + 3, spawn.z);
+  let menuAngle = 0;
+  hud.setLoading('Preparing graphics…');
   await warmUp(renderer, scene, camera, vehicles.riders);
+  const introRemaining = 1200 - performance.now();
+  if (introRemaining > 0) await new Promise<void>((resolve) => window.setTimeout(resolve, introRemaining));
   last = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
@@ -577,7 +603,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     else if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
     if (!net && input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
 
-    const weather = weatherAt(forecast, elapsedMs);
+    const opening = !started && !devCamera && driving === null;
+    const visualTime = opening ? 180_000 : elapsedMs;
+    const weather = weatherAt(forecast, visualTime);
     // Aboard: the player stops, the camera goes to the launch (a `hold` launch only for the pickup).
     const launch = escapes.launching(elapsedMs);
     const toLiftoffMs = launch?.remainingMs ?? null;
@@ -608,9 +636,13 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       vehicles.update(accumulator / STEP, dt, now / 1000, camera.position, driving, swellScale(weather));
       if (driving === null) {
         player.renderPosition(accumulator / STEP, dt, feet);
-        camera.position.set(feet.x, feet.y + PLAYER_MOVEMENT.eyeHeight, feet.z);
+        if (!player.grounded || reducedMotion.matches || Math.abs(eyeHeight - feet.y) > 0.35) eyeHeight = feet.y;
+        if (!Number.isFinite(eyeHeight)) eyeHeight = feet.y;
+        eyeHeight = THREE.MathUtils.clamp(THREE.MathUtils.damp(eyeHeight, feet.y, 19, dt), feet.y - 0.09, feet.y + 0.09);
+        camera.position.set(feet.x, eyeHeight + PLAYER_MOVEMENT.eyeHeight, feet.z);
         camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
       } else {
+        eyeHeight = NaN;
         // Chase camera: orbit with the mouse, swing back behind the vehicle when the look is left alone.
         const vehicle = driving;
         const chase = VEHICLE_KINDS[vehicle.kind].chase;
@@ -640,11 +672,20 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         camera.position.copy(devCamera.from);
         camera.lookAt(devCamera.to);
       }
+      if (opening) {
+        if (!reducedMotion.matches) menuAngle += dt * 0.23;
+        const angle = bearing + 0.7 + Math.sin(menuAngle) * 0.92;
+        const x = menuTarget.x + Math.cos(angle) * 42;
+        const z = menuTarget.z + Math.sin(angle) * 42;
+        const y = Math.max(menuTarget.y + 10, archipelago.heightAt(x, z) + 10);
+        camera.position.set(x, y, z);
+        camera.lookAt(menuTarget);
+      }
     }
 
     // The match clock stops when it's decided.
     if (!ended || ended.kind === 'lost') {
-      elapsedMs = net ? serverElapsed() : Math.min(elapsedMs + dt * 1000 * timeScale, MATCH_DURATION_MS);
+      elapsedMs = net ? serverElapsed() : Math.min(elapsedMs + (opening ? 0 : dt * 1000 * timeScale), MATCH_DURATION_MS);
     }
     const { outcome, entry: decided } = escapes.outcome(elapsedMs);
     if (outcome.kind === 'escaped') {
@@ -684,18 +725,47 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     weatherView.update(weather, camera, dt, now / 1000, strikes, placesView.indoors);
     hud.setWeather(weatherName(weather));
 
-    const skyState = skyStateAt(elapsedMs);
-    sky.update(skyState, camera, feet, now / 1000, weather, weatherView.flash);
     const seconds = now / 1000;
     const swell = swellScale(weather);
+    const eye = camera.position;
+    const depth = SEA_LEVEL - archipelago.heightAt(eye.x, eye.z);
+    const surface = SEA_LEVEL + swellHeight(eye.x, eye.z, seconds, depth, 0, swell);
+    const immersion = THREE.MathUtils.smoothstep(surface - eye.y, -0.075, 0.14) *
+      THREE.MathUtils.smoothstep(depth, 0, 0.2);
+    const skyState = skyStateAt(opening ? visualTime : elapsedMs);
+    sky.update(skyState, immersion, opening ? camera.position : feet, seconds, weather, weatherView.flash);
+    shoreBirds.update(seconds, skyState.daylight, weather.storm, immersion);
     terrainSurface.updateWeather(seconds, swell, weather.rain, dt);
-    water.update(camera, sky.lighting, seconds, swell);
-    grass.update(seconds, sky.lighting, weather.storm);
+    water.update(camera, sky.lighting, seconds, swell, immersion);
+
+    const waterVehicle = driving && driving.kind !== 'bike' ? driving : null;
+    const inWater = driving === null && feet.y < SEA_LEVEL - 0.12;
+    const wake = waterVehicle ?? (inWater ? 'swimmer' : null);
+    if (wake !== wakeSource) {
+      wakeSource = wake;
+      lastWake.set(Infinity, Infinity);
+    }
+    if (wake !== null) {
+      const x = waterVehicle?.state.x ?? feet.x;
+      const z = waterVehicle?.state.z ?? feet.z;
+      const speed = Math.abs(waterVehicle?.state.speed ?? player.speed);
+      const stride = waterVehicle ? 0.85 : 0.48;
+      if ((speed > 0.22 || (wake === 'swimmer' && lastWake.x === Infinity)) &&
+        (x - lastWake.x) ** 2 + (z - lastWake.y) ** 2 >= stride ** 2) {
+        lastWake.set(x, z);
+        const stern = waterVehicle ? waterVehicle.hull.length * 0.44 : 0;
+        const yaw = waterVehicle?.state.yaw ?? 0;
+        water.wake(x + Math.sin(yaw) * stern, z + Math.cos(yaw) * stern, seconds,
+          waterVehicle ? Math.min(0.95, speed * 0.11) : Math.min(0.75, 0.34 + speed * 0.11));
+      }
+    }
+    footprints.update(feet, player.yaw, driving === null && !aboard && player.grounded && player.speed > 0.25, seconds);
     placesView.update(feet, dt);
     worldItems.update(camera.position);
     if (net) avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS));
 
     camera.updateMatrixWorld();
+    grass.update(camera, seconds, sky.lighting, weather.storm);
     camera.getWorldDirection(viewDir);
     for (const v of vegetation) v.update(camera, seconds, sky.lighting, weather.storm);
     escapes.beginFrame(elapsedMs);
@@ -720,11 +790,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const query = profiling && frameMetrics.beginRender(renderStart);
     try {
       renderer.render(scene, camera);
-      if (!aboard && driving === null) viewmodel.render(renderer);
+      if (!opening && !aboard && driving === null) viewmodel.render(renderer);
     } finally {
       if (query) frameMetrics.endRender();
     }
     const renderEnd = profiling ? performance.now() : 0;
+    if (playButton.hidden && !started && !ended) hud.setPlaying(false);
     hud.setClock(elapsedMs, timeScale);
     map.update(feet.x, feet.z, player.yaw);
 
@@ -756,8 +827,13 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       renderer.setAnimationLoop(null);
       frameMetrics.reset();
       window.removeEventListener('resize', resize);
+      canvas.removeEventListener('click', requestPlay);
+      playButton.removeEventListener('click', requestPlay);
       input.dispose();
       water.dispose();
+      grass.dispose();
+      footprints.dispose();
+      shoreBirds.dispose();
       renderer.dispose();
     },
   };

@@ -77,6 +77,9 @@ export type LightingKeyName = 'dawn' | 'day' | 'dusk' | 'night' | 'collapse' | '
 /** Which ramp a nature-pack or rock-scan material is recolored with. */
 export type VegetationLook =
   | 'foliage'
+  | 'oak'
+  | 'ash'
+  | 'aspen'
   | 'blossom'
   | 'conifer'
   | 'undergrowth'
@@ -220,6 +223,17 @@ export interface Palette {
     bodies: string[];
     visor: string;
   };
+  rider: {
+    skin: string;
+    hair: string;
+    shirt: string;
+    shorts: string;
+    scarf: string;
+    sandals: string;
+  };
+  boatFittings: { rail: string; rubber: string; rope: string };
+  foliageTints: readonly [string, string];
+  shoreBird: string;
   /** The map (M): sea by depth, land by height, trails, markers. */
   map: {
     deep: string;
@@ -413,6 +427,9 @@ export const palette: Palette = {
   },
   vegetation: {
     foliage: { dark: coast.leafDark, mid: coast.leafMid, light: coast.leafLight },
+    oak: { dark: '#233a25', mid: '#4d6634', light: '#9aa664' },
+    ash: { dark: '#2a4435', mid: '#56764c', light: '#aac28b' },
+    aspen: { dark: '#3a4930', mid: '#7a873c', light: '#d1ca76' },
     blossom: { dark: flora.plum, mid: flora.wine, light: flora.bone },
     conifer: { dark: coast.pineDark, mid: coast.pineMid, light: coast.pineLight },
     undergrowth: { dark: coast.leafDark, mid: coast.leafMid, light: coast.grassTip },
@@ -506,6 +523,17 @@ export const palette: Palette = {
     ],
     visor: flora.char,
   },
+  rider: {
+    skin: '#a06947',
+    hair: '#2b211a',
+    shirt: '#c9af78',
+    shorts: '#565d42',
+    scarf: '#8b4d3a',
+    sandals: '#4f3b2c',
+  },
+  boatFittings: { rail: '#8b938d', rubber: '#333633', rope: '#a28d60' },
+  foliageTints: ['#c0ddac', '#f1cd91'],
+  shoreBird: '#34353c',
   map: {
     deep: mix(sea.ink, sky.abyss, 0.4),
     shallow: mix(sea.shoal, sea.ink, 0.35),

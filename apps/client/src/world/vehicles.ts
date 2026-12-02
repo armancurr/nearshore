@@ -133,6 +133,43 @@ const STAND_LEAN = 0.16;
 /** Most a bike leans into a turn, rad. */
 const MAX_LEAN = 0.7;
 
+function createBoatFittings(palette: Palette): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'boat-fittings';
+  const steel = new THREE.MeshStandardMaterial({ color: palette.boatFittings.rail, roughness: 0.38, metalness: 0.72 });
+  const rubber = new THREE.MeshStandardMaterial({ color: palette.boatFittings.rubber, roughness: 0.89 });
+  const rope = new THREE.MeshStandardMaterial({ color: palette.boatFittings.rope, roughness: 0.92 });
+  const post = new THREE.CylinderGeometry(0.024, 0.029, 0.36, 10);
+  const fender = new THREE.CapsuleGeometry(0.103, 0.28, 5, 14);
+  const line = new THREE.CylinderGeometry(0.012, 0.012, 0.35, 8);
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+  for (const side of [-1, 1]) {
+    const rail = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.53, 0.95, -2.6),
+      new THREE.Vector3(side * 0.97, 0.94, -1.85),
+      new THREE.Vector3(side * 1.13, 0.91, -0.8),
+      new THREE.Vector3(side * 1.13, 0.89, 1.38),
+      new THREE.Vector3(side * 1.06, 0.87, 2.26),
+    ]);
+    add(new THREE.TubeGeometry(rail, 24, 0.032, 9, false), steel, 0, 0, 0);
+    for (const t of [0.18, 0.41, 0.67, 0.93]) {
+      const point = rail.getPointAt(t);
+      add(post, steel, point.x, point.y - 0.18, point.z);
+    }
+    for (const z of [-0.8, 0.87]) {
+      add(line, rope, side * 1.2, 0.67, z);
+      add(fender, rubber, side * 1.21, 0.37, z);
+    }
+  }
+  return group;
+}
+
 export function createVehicles(
   marinas: readonly Marina[],
   models: MarinaModels,
@@ -143,9 +180,14 @@ export function createVehicles(
   const group = new THREE.Group();
   group.name = 'vehicles';
   const list: Vehicle[] = [];
+  const fittings = features.motorboats ? createBoatFittings(palette) : null;
   const attitude = () => ({ pitch: 0, roll: 0, heave: 0 });
   const object = (kind: VehicleKind) => {
     const o = cloneModel(models, VEHICLE_KINDS[kind].model);
+    if (kind === 'boat' && fittings) {
+      o.children[0]?.scale.multiply(new THREE.Vector3(BOAT.beam / 2.5, 1, BOAT.length / 6.2));
+      o.add(fittings.clone());
+    }
     o.name = `${kind}-${list.length}`;
     group.add(o);
     return o;

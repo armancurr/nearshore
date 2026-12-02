@@ -20,7 +20,6 @@ export const ACTIONS = [
   'slot3',
   'slot4',
   'slot5',
-  'slot6',
   'slotNext',
   'slotPrev',
   'journal',
@@ -85,7 +84,6 @@ export const DEFAULT_BINDINGS: Bindings = {
   slot3: [key('Digit3')],
   slot4: [key('Digit4')],
   slot5: [key('Digit5')],
-  slot6: [key('Digit6')],
   // The mouse wheel also steps through slots (InputManager.consumeWheel).
   slotNext: [pad(PAD.dpadRight), pad(PAD.rb)],
   slotPrev: [pad(PAD.dpadLeft)],

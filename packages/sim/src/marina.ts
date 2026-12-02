@@ -37,8 +37,8 @@ export const MARINA = {
   berthGap: 0.35,
 } as const;
 
-/** The marina's boat (tools/assets/build-marina.ts `fishing_boat`): about 6.2 × 2.5 m, 0.67 m draft. */
-export const MARINA_BOAT = { length: 6.2, beam: 2.5, draft: 0.67 } as const;
+/** Gameplay hull, including the rail and side fenders surrounding the 6.2 × 2.5 m scan. */
+export const MARINA_BOAT = { length: 6.45, beam: 2.62, draft: 0.67 } as const;
 
 /** The marina's jet ski (tools/assets/build-marina.ts `jet_ski`): 3.2 × 1.2 m, 0.26 m below the waterline. */
 export const JET_SKI_HULL = { length: 3.2, beam: 1.2, draft: 0.3 } as const;

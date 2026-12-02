@@ -11,6 +11,8 @@ body {
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: var(--ui-text);
   user-select: none;
+  color-scheme: dark;
+  background: Canvas;
 }
 
 #scene {
@@ -25,33 +27,48 @@ body {
   position: fixed;
   inset: 0;
   pointer-events: none;
+  --hud-top: max(14px, env(safe-area-inset-top));
+  --hud-right: max(14px, env(safe-area-inset-right));
+}
+
+#hud[data-opening] {
+  visibility: hidden;
 }
 
 .hud-clock {
   position: absolute;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: var(--hud-top);
+  right: var(--hud-right);
   display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 6px 14px;
+  align-items: center;
+  gap: 9px;
+  height: 38px;
+  padding: 0 10px;
   border-radius: 8px;
+  border: 1px solid var(--ui-slotBorder);
   background: var(--ui-panel);
 }
 
 #clock-time {
   font-family: ui-monospace, monospace;
-  font-size: 22px;
+  font-size: 19px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
+.clock-conditions {
+  display: grid;
+  gap: 2px;
+  line-height: 1;
+  padding-left: 9px;
+  border-left: 1px solid var(--ui-slotBorder);
+  white-space: nowrap;
+}
+
 #clock-phase {
-  font-size: 12px;
-  letter-spacing: 0.18em;
+  font-size: 10px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--ui-textMuted);
 }
 
 #clock-phase[data-phase='collapse'],
@@ -60,14 +77,8 @@ body {
 }
 
 #clock-weather {
-  font-size: 12px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  font-size: 10px;
   color: var(--ui-textMuted);
-}
-
-#clock-weather::before {
-  content: '· ';
 }
 
 #clock-weather[data-weather='storm'] {
@@ -89,6 +100,7 @@ body {
   margin: -2px 0 0 -2px;
   border-radius: 50%;
   background: var(--ui-crosshair);
+  box-shadow: 0 0 0 1px var(--ui-panel);
 }
 
 .hud-debug {
@@ -111,40 +123,121 @@ body {
   position: fixed;
   inset: 0;
   display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--ui-overlay);
-  cursor: pointer;
+  place-items: center start;
+  padding: clamp(20px, 7vw, 104px);
+  color: var(--ui-text, CanvasText);
+  overflow: auto;
+  overflow-x: hidden;
+  isolation: isolate;
 }
 
-.overlay[data-state='loading'],
-.overlay[data-state='error'] {
-  cursor: progress;
+.overlay::before,
+.overlay::after {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  content: '';
+}
+
+.overlay::before {
+  z-index: -2;
+  background: Canvas url('./assets/opening-coast.jpg') center / cover no-repeat;
+  animation: opening-pan 16s ease-in-out infinite alternate;
+  opacity: 1;
+  transition: opacity 550ms ease-out;
+}
+
+.overlay::after {
+  z-index: -1;
+  background: linear-gradient(90deg, var(--ui-overlay, Canvas), transparent 82%);
+}
+
+.overlay[data-state='ready']::before {
+  opacity: 0;
+  animation-play-state: paused;
+}
+
+@keyframes opening-pan {
+  from { transform: scale(1.07) translateX(-2%); }
+  to { transform: scale(1.14) translateX(2%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay::before {
+    animation: none;
+    transition: none;
+  }
+}
+
+.overlay[data-state='loading'] .overlay-details,
+.overlay[data-state='error'] .overlay-details,
+.overlay:not([data-state='loading']) .overlay-progress,
+.overlay-action:empty {
+  display: none;
 }
 
 .overlay-card {
   max-width: 560px;
   display: grid;
-  gap: 16px;
-  text-align: center;
+  gap: 14px;
+  justify-items: start;
+  text-align: left;
 }
 
 .overlay-card h1 {
   margin: 0;
-  font-size: clamp(32px, 7vw, 64px);
-  letter-spacing: 0.3em;
+  font-size: clamp(28px, 7vw, 80px);
+  letter-spacing: 0.12em;
   font-weight: 800;
 }
 
 .tagline {
-  margin: -8px 0 0;
-  color: var(--ui-textMuted);
+  margin: 0;
+  color: var(--ui-text);
 }
 
 .overlay-action {
-  margin: 8px 0;
-  font-size: 18px;
+  margin: 6px 0 0;
+  font-size: 15px;
   font-weight: 600;
+}
+
+.overlay-progress {
+  width: min(180px, 56vw);
+  height: 5px;
+  accent-color: var(--ui-text);
+}
+
+.overlay-card h1,
+.overlay-card .tagline,
+.overlay-action,
+.overlay-details summary {
+  text-shadow: 0 2px 8px var(--ui-overlay);
+}
+
+#play {
+  min-width: 124px;
+  padding: 11px 24px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ui-panel);
+  background: var(--ui-text);
+  font: 650 16px/1.25 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.overlay-details {
+  max-width: 100%;
+  font-size: 13px;
+}
+
+.overlay-details summary {
+  margin-bottom: 6px;
+  cursor: pointer;
+}
+
+.overlay-details .hud-status {
+  margin-top: 6px;
 }
 
 .overlay[data-state='error'] .overlay-action {
@@ -247,16 +340,15 @@ body {
   color: var(--ui-warn);
 }
 
-/* Hotbar: six slots; a two-slot item spans two cells. */
+/* Hotbar: a two-slot item spans two cells. */
 .hud-inventory {
   position: absolute;
   left: 50%;
-  bottom: 18px;
+  bottom: max(16px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   display: grid;
   justify-items: center;
   gap: 8px;
-  --slot: min(64px, calc((100vw - 32px - 5 * 6px) / 6));
 }
 
 .hud-held {
@@ -280,13 +372,19 @@ body {
 }
 
 .hud-hotbar {
+  --slots: 5;
+  --gap: 4px;
+  --slot: min(54px, calc((100vw - 44px - (var(--slots) - 1) * var(--gap)) / var(--slots)));
   margin: 0;
-  padding: 0;
+  padding: 4px;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(var(--slots, 6), var(--slot));
+  grid-template-columns: repeat(var(--slots), var(--slot));
   grid-auto-rows: var(--slot);
-  gap: 6px;
+  gap: var(--gap);
+  border: 1px solid var(--ui-slotBorder);
+  border-radius: 10px;
+  background: var(--ui-panel);
 }
 
 .hud-hotbar li {
@@ -294,14 +392,15 @@ body {
   grid-row: 1;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--ui-slot);
   border: 1px solid var(--ui-slotBorder);
   overflow: hidden;
 }
 
 .hud-hotbar li[data-selected] {
-  border: 2px solid var(--ui-slotSelected);
+  border-color: var(--ui-slotSelected);
+  box-shadow: inset 0 -2px var(--ui-slotSelected);
 }
 
 .hud-hotbar li img {
@@ -319,6 +418,10 @@ body {
   color: var(--ui-textMuted);
 }
 
+.hud-hotbar li[data-selected] kbd {
+  color: var(--ui-text);
+}
+
 /* Current objective, top left. */
 .hud-objective {
   position: absolute;
@@ -334,8 +437,8 @@ body {
 /* Inspect panel: the escape's faults and what each repair needs. */
 .hud-faults {
   position: absolute;
-  top: 64px;
-  right: 16px;
+  top: calc(var(--hud-top) + 72px);
+  right: var(--hud-right);
   width: min(360px, calc(100vw - 32px));
   max-height: calc(100vh - 200px);
   overflow: auto;
@@ -588,9 +691,8 @@ body {
 /* Connection status, under the clock. */
 .hud-net {
   position: absolute;
-  top: 60px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(var(--hud-top) + 44px);
+  right: var(--hud-right);
   padding: 3px 10px;
   border-radius: 6px;
   background: var(--ui-panel);

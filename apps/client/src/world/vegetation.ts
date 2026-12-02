@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetUrl } from '../render/asset-url.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { VegetationCategory, VegetationSetDef } from '@nearshore/content';
@@ -62,12 +63,12 @@ const CULL_MARGIN = THREE.MathUtils.degToRad(14);
 const SHADOW_ONLY_LAYER = 1;
 
 /** Photoscanned ground plants (tools/assets/build-plants.ts): one root node per variant. */
-export const PLANTS_URL = `${import.meta.env.BASE_URL}assets/plants/plants.glb`;
+export const PLANTS_URL = assetUrl('plants/plants.glb');
 /** Photoscanned rocks (tools/assets/build-rocks.ts): same layout, one root node per rock. */
-export const ROCKS_URL = `${import.meta.env.BASE_URL}assets/rocks/rocks.glb`;
-export const ULTRA_ROCKS_URL = `${import.meta.env.BASE_URL}assets/rocks/rocks-ultra.glb`;
+export const ROCKS_URL = assetUrl('rocks/rocks.glb');
+export const ULTRA_ROCKS_URL = assetUrl('rocks/rocks-ultra.glb');
 /** EZ-Tree trees and bushes (tools/assets/build-trees.ts): `<name>` near, `<name>_lod1` far. */
-export const TREES_URL = `${import.meta.env.BASE_URL}assets/trees/trees.glb`;
+export const TREES_URL = assetUrl('trees/trees.glb');
 
 export interface ModelPart {
   geometry: THREE.BufferGeometry;
@@ -150,6 +151,7 @@ export interface VegetationOptions {
   clearings?: readonly { x: number; z: number; radius: number }[];
   lodScale?: number;
   drawScale?: number;
+  shadowScale?: number;
   reflections?: boolean;
 }
 
@@ -167,10 +169,13 @@ export function buildVegetation(
     uLeafLightDirection: { value: new THREE.Vector3(0, 1, 0) },
     uLeafLightColor: { value: new THREE.Color(0, 0, 0) },
     uStormWind: { value: 0 },
+    uLeafCool: { value: new THREE.Color(palette.foliageTints[0]) },
+    uLeafWarm: { value: new THREE.Color(palette.foliageTints[1]) },
   };
   const materials = new Map<string, THREE.MeshStandardMaterial>();
   const clearings = options.clearings ?? [];
   const drawScale = options.drawScale ?? 1;
+  const shadowScale = options.shadowScale ?? 1;
 
   const materialFor = (part: ModelPart, category: VegetationCategory) => {
     const source = part.material;
@@ -260,7 +265,7 @@ export function buildVegetation(
         vegetationGroup.add(mesh);
 
         let shadow: THREE.InstancedMesh | null = null;
-        if (treatment.shadowDistance > level.near) {
+        if (treatment.shadowDistance * shadowScale > level.near) {
           shadow = new THREE.InstancedMesh(part.geometry, part.material, mine.length);
           shadow.count = 0;
           shadow.frustumCulled = false;
@@ -369,7 +374,7 @@ export function buildVegetation(
         for (const b of g.buckets) {
           write(b.mesh, g, b.near, b.far, true);
           // Shadows fall into view from outside it: distance only, and only when we moved.
-          if (b.shadow && moved) write(b.shadow, g, b.near, Math.min(b.far, t.shadowDistance), false);
+          if (b.shadow && moved) write(b.shadow, g, b.near, Math.min(b.far, t.shadowDistance * shadowScale), false);
         }
       }
     },
@@ -391,7 +396,9 @@ function boundsOf(parts: readonly ModelPart[]): THREE.Sphere {
 /** Which palette ramp a nature-pack or rock-scan material gets, by material name. */
 function lookFor(materialName: string): VegetationLook {
   if (/rock|boulder/i.test(materialName)) return 'rock';
-  if (/^leaves_(oak|ash|aspen)/i.test(materialName)) return 'foliage';
+  if (/^leaves_oak/i.test(materialName)) return 'oak';
+  if (/^leaves_ash/i.test(materialName)) return 'ash';
+  if (/^leaves_aspen/i.test(materialName)) return 'aspen';
   if (/flower|periwinkle/i.test(materialName)) return 'flowers';
   if (/bark_deadtree/i.test(materialName)) return 'deadwood';
   if (/bark/i.test(materialName)) return 'bark';
@@ -422,6 +429,8 @@ function applyTreatment(
     uLeafLightDirection: { value: THREE.Vector3 };
     uLeafLightColor: { value: THREE.Color };
     uStormWind: { value: number };
+    uLeafCool: { value: THREE.Color };
+    uLeafWarm: { value: THREE.Color };
   },
   recolor: Recolor | null,
 ): void {
@@ -495,7 +504,14 @@ function applyTreatment(
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform vec3 uLeafLightDirection;
-          uniform vec3 uLeafLightColor;`)
+          uniform vec3 uLeafLightColor;
+          uniform vec3 uLeafCool;
+          uniform vec3 uLeafWarm;
+          varying float vLeafTint;`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          diffuseColor.rgb *= mix(vec3(1.0), mix(uLeafCool, uLeafWarm, vLeafTint) * 1.22, 0.55);`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor = clamp(roughnessFactor + 0.12 - 0.25 * diffuseColor.g, 0.46, 1.0);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           vec3 leafLight = normalize(mat3(viewMatrix) * uLeafLightDirection);
           vec3 leafEye = normalize(vViewPosition);
@@ -512,7 +528,17 @@ function applyTreatment(
         uniform float uTime;
         uniform float uWind;
         uniform float uStormWind;
+        ${leaves ? 'varying float vLeafTint;' : ''}
         uniform vec2 uFade;`,
+      )
+      .replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+        ${leaves ? `
+        vLeafTint = 0.5;
+        #ifdef USE_INSTANCING
+          vLeafTint = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+        #endif` : ''}`,
       )
       .replace(
         '#include <project_vertex>',
