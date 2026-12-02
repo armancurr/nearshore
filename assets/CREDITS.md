@@ -5,4 +5,4 @@ Check the license on the asset's own page; CC0 is preferred.
 
 | Asset | Source | Author | License | URL | Added |
 |---|---|---|---|---|---|
-| _none yet_ | | | | | |
+| Stylized Nature MegaKit (Standard, 53 of 68 models: trees, bushes, grass, flowers, rocks, pebbles, mushrooms) → `apps/client/public/assets/nature/nature.glb` | Quaternius | Quaternius | CC0 1.0 | https://quaternius.com/packs/stylizednaturemegakit.html | 2026-12-02 |
