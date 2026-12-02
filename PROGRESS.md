@@ -71,8 +71,8 @@ Re-plan 2026-12-02: build the world solo first (map, escapes, the Nearshore, wor
 
 ## Phase 7 — The Nearshore
 
-- [ ] The rescue ship in the sky on its orbit
-- [ ] Every escape ends by flying up to it and docking
+- [x] The rescue ship in the sky: a 300 m ship on a seeded loop through every island at ~620 m, on the map (M) too
+- [x] Every escape ends by flying up to it and docking (a cut to the ship's belly bay after the liftoff shot)
 
 ## Phase 8 — The World
 

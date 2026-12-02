@@ -202,6 +202,21 @@ export interface Palette {
     /** Gradient maps for site dressing scans (barrels, crates, generator), by model name. */
     decor: Record<string, Ramp>;
   };
+  /** The Nearshore, the rescue ship in the sky (§2). */
+  nearshore: {
+    hull: string;
+    plating: string;
+    dark: string;
+    accent: string;
+    /** Engine glow, lit windows and the docking bay. */
+    engine: string;
+    windows: string;
+    bay: string;
+    /** Navigation lights: port, starboard, strobe. */
+    port: string;
+    starboard: string;
+    strobe: string;
+  };
   /** Other players (grey-box capsules until the character art pass): a body color per seat, the visor. */
   avatars: {
     bodies: string[];
@@ -219,6 +234,9 @@ export interface Palette {
     coast: string;
     site: string;
     player: string;
+    /** The Nearshore's route and the ship on it. */
+    route: string;
+    ship: string;
     label: string;
     labelShadow: string;
   };
@@ -409,6 +427,18 @@ export const palette: Palette = {
       old_military_crate: { dark: land.shadow, mid: mix(land.slate, land.clay, 0.5), light: land.mist },
     },
   },
+  nearshore: {
+    hull: mix(flora.bone, land.mist, 0.5),
+    plating: mix(land.mist, land.slate, 0.35),
+    dark: mix(land.shadow, sky.night, 0.4),
+    accent: flora.wine,
+    engine: mix(sky.glow, flora.bone, 0.35),
+    windows: mix(flora.bone, sky.glow, 0.25),
+    bay: mix(sky.glow, flora.bone, 0.5),
+    port: mix(flora.wine, flora.bone, 0.2),
+    starboard: sky.glow,
+    strobe: flora.bone,
+  },
   avatars: {
     bodies: [
       sky.glow,
@@ -433,6 +463,8 @@ export const palette: Palette = {
     coast: flora.bone,
     site: sky.glow,
     player: flora.bone,
+    route: mix(flora.wine, flora.bone, 0.35),
+    ship: mix(flora.wine, flora.bone, 0.15),
     label: flora.bone,
     labelShadow: sky.abyss,
   },

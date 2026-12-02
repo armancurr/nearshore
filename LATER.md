@@ -39,3 +39,6 @@ Ideas that are out of scope for the current phase. Add a line, keep moving.
 - Boat feel: a driver figure at the helm, engine sound tied to throttle, bow spray and a foam wake, a first-person helm view as an option, collision with other boats and swimmers.
 - Pier ladders (climb out of the water onto the deck) and mooring ropes that tie the boat when it's at its berth.
 - Hide the "TENEDOS" name on the boat's hull texture (or paint a name per island).
+- The Nearshore: a proper model (search CC0 / CC-BY sci-fi ships), its shadow sweeping over the islands, engine hum as it passes
+- Launch windows: only dock when the Nearshore is overhead (or within reach), so timing a launch to its pass matters
+- Radio Mast hold: something to defend the landing zone against once wildlife exists (§4 "defend the landing zone")

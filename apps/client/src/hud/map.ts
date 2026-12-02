@@ -44,6 +44,8 @@ export function createMap(archipelago: Archipelago, palette: Palette) {
   if (!ctx) throw new Error('2D canvas unavailable');
 
   let markers: MapMarker[] = [];
+  let route: readonly { x: number; z: number }[] = [];
+  let ship: { x: number; z: number; yaw: number } | null = null;
   let open = false;
 
   const label = (text: string, u: number, v: number, size: number, weight = 600) => {
@@ -67,6 +69,11 @@ export function createMap(archipelago: Archipelago, palette: Palette) {
     setMarkers(list: MapMarker[]) {
       markers = list;
     },
+    /** The Nearshore's loop and where it is now (yaw 0 = flying north / −z). */
+    setShip(path: readonly { x: number; z: number }[], at: { x: number; z: number; yaw: number } | null) {
+      route = path;
+      ship = at;
+    },
     /** Redraws with the player at (x, z) facing `yaw` (0 = north / −z). Only while open. */
     update(x: number, z: number, yaw: number) {
       if (!open) return;
@@ -78,6 +85,40 @@ export function createMap(archipelago: Archipelago, palette: Palette) {
         const { x: cx, z: cz } = island.terrain.center;
         const { u, v } = toMap(cx, cz - island.terrain.params.radius * 1.05, S);
         label(island.name.toUpperCase(), u, v - 8, 22, 700);
+      }
+      if (route.length > 1) {
+        ctx.save();
+        ctx.setLineDash([10, 9]);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = p.route;
+        ctx.beginPath();
+        route.forEach((pt, i) => {
+          const { u, v } = toMap(pt.x, pt.z, S);
+          if (i === 0) ctx.moveTo(u, v);
+          else ctx.lineTo(u, v);
+        });
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (ship) {
+        const { u, v } = toMap(ship.x, ship.z, S);
+        ctx.save();
+        ctx.translate(u, v);
+        ctx.rotate(-ship.yaw);
+        ctx.beginPath();
+        ctx.moveTo(0, -16);
+        ctx.lineTo(5, 10);
+        ctx.lineTo(0, 7);
+        ctx.lineTo(-5, 10);
+        ctx.closePath();
+        ctx.fillStyle = p.ship;
+        ctx.strokeStyle = p.labelShadow;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fill();
+        ctx.restore();
+        label('NEARSHORE', u, v - 22, 14, 700);
       }
       for (const m of markers) {
         const { u, v } = toMap(m.x, m.z, S);

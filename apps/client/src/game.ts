@@ -3,6 +3,8 @@ import { content } from '@nearshore/content';
 import { MATCH_DURATION_MS } from '@nearshore/shared';
 import {
   createMatchWorld,
+  nearshoreAt,
+  nearshoreOrbit,
   disembarkPoint,
   formatClock,
   generateArchipelago,
@@ -36,12 +38,15 @@ import { createScavenging } from './player/scavenge.ts';
 import { createInteraction } from './player/interact.ts';
 import { createEscapes } from './escape/escapes.ts';
 import { createMap } from './hud/map.ts';
+import { createNearshoreShip } from './world/nearshore-ship.ts';
 
 /** Fixed movement step (the render loop interpolates between steps); one input each. */
 const STEP = CHARACTER_STEP;
 const MAX_FRAME = 0.1;
 /** How long to watch the rocket climb before the win screen, seconds. */
 const LIFTOFF_WATCH = 7;
+/** Then the docking shot at the Nearshore, before the end screen. */
+const DOCK_WATCH = 6.5;
 /** Debug time scales, cycled with [ and ]. */
 const TIME_SCALES = [1, 5, 20, 60] as const;
 /** Chase camera while driving a boat: distance behind, height of the look point, pitch limits. */
@@ -124,6 +129,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1500);
 
   const sky = createSky(scene, palette);
+  const orbit = nearshoreOrbit(archipelago);
+  const ship = createNearshoreShip(scene, palette);
   const groundAtlas = createGroundAtlas(archipelago, world.clearings);
   const water = createWater(groundAtlas, palette);
   scene.add(water.mesh);
@@ -296,6 +303,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
             player.pitch = 0;
           }
         },
+        /** Where the Nearshore is now. */
+        ship: () => nearshoreAt(orbit, elapsedMs),
         /** Dev: fix site `index` and start its launch, standing at the launch spot. */
         launch: (index = 0) => {
           const entry = escapes.entries[index];
@@ -501,14 +510,24 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
       sinceLiftoff += dt;
     }
     if (!ended && outcome.kind === 'lost') finish(outcome, decided);
-    if (!ended && outcome.kind === 'escaped' && sinceLiftoff >= LIFTOFF_WATCH) finish(outcome, decided);
+    if (!ended && outcome.kind === 'escaped' && sinceLiftoff >= LIFTOFF_WATCH + DOCK_WATCH) finish(outcome, decided);
+    // The Nearshore keeps flying after the clock stops on an escape.
+    const shipPose = nearshoreAt(orbit, elapsedMs + (outcome.kind === 'escaped' ? sinceLiftoff * 1000 : 0));
 
     escapes.animate(elapsedMs, outcome.kind === 'escaped' ? { entry: decided, seconds: sinceLiftoff } : null, dt, now / 1000);
     if (aboard && launchView) {
       const toLiftoff = outcome.kind === 'escaped' ? -sinceLiftoff : (toLiftoffMs ?? 0) / 1000;
-      launchView.update(dt, toLiftoff, camera, sky.lighting, renderer.domElement.height);
-      hud.setCountdown(toLiftoff > 0 ? `T−${Math.ceil(toLiftoff)}` : sinceLiftoff < 2.5 ? 'LIFTOFF' : null);
+      if (outcome.kind === 'escaped' && sinceLiftoff >= LIFTOFF_WATCH) {
+        const t = sinceLiftoff - LIFTOFF_WATCH;
+        launchView.dock(t, shipPose, camera);
+        hud.setCountdown(t > DOCK_WATCH - 2 ? 'DOCKED' : null);
+      } else {
+        launchView.update(dt, toLiftoff, camera, sky.lighting, renderer.domElement.height);
+        hud.setCountdown(toLiftoff > 0 ? `T−${Math.ceil(toLiftoff)}` : sinceLiftoff < 2.5 ? 'LIFTOFF' : null);
+      }
     }
+    ship.update(shipPose, camera, sky.lighting.skyHorizon, now / 1000);
+    if (map.open) map.setShip(orbit.points, shipPose);
     hud.setCinematic(aboard || ended !== null);
 
     const skyState = skyStateAt(elapsedMs);

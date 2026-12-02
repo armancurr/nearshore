@@ -1,10 +1,15 @@
 import * as THREE from 'three';
-import type { Terrain } from '@nearshore/sim';
+import { NEARSHORE, type NearshorePose, type Terrain } from '@nearshore/sim';
 import type { Palette } from '../theme/palette.ts';
 import type { ViewLighting } from '../player/viewmodel.ts';
 import type { EscapeSite } from '../world/site-kit.ts';
 
 const SMOKE_MAX = 700;
+/** Docking: seconds the vehicle takes to rise into the bay, and how far below it starts. */
+const DOCK_RISE = 5;
+const DOCK_FROM = 90;
+/** Where the docking shot is filmed from, in the Nearshore's model frame (nose −z). */
+const DOCK_CAMERA = new THREE.Vector3(58, NEARSHORE.bay.y - 38, -NEARSHORE.bay.z + 46);
 
 /**
  * The launch, seen from the site (§5.3 "visible launches"): the camera leaves
@@ -181,11 +186,49 @@ export function createLaunchView(scene: THREE.Scene, site: EscapeSite, terrain: 
     for (const name of ['position', 'aSize', 'aAlpha', 'aHeat']) geometry.getAttribute(name).needsUpdate = true;
   };
 
+  const shipFrame = new THREE.Matrix4();
+  const shipPos = new THREE.Vector3();
+  const shipRot = new THREE.Quaternion();
+  const shipEuler = new THREE.Euler();
+  const unit = new THREE.Vector3(1, 1, 1);
+  const bayWorld = new THREE.Vector3();
+  const target = new THREE.Vector3();
+  const local = new THREE.Vector3();
   const cameraPos = new THREE.Vector3();
   const lookAt = new THREE.Vector3();
   let active = false;
 
   return {
+    /**
+     * The last act: the vehicle rises into the Nearshore's docking bay,
+     * filmed from beside the ship. `t` is seconds since the cut.
+     */
+    dock(t: number, pose: NearshorePose, camera: THREE.PerspectiveCamera) {
+      shipFrame.compose(
+        shipPos.set(pose.x, pose.y, pose.z),
+        shipRot.setFromEuler(shipEuler.set(0, pose.yaw, pose.roll, 'YXZ')),
+        unit,
+      );
+      bayWorld.set(NEARSHORE.bay.x, NEARSHORE.bay.y, -NEARSHORE.bay.z).applyMatrix4(shipFrame);
+      const u = THREE.MathUtils.clamp(t / DOCK_RISE, 0, 1);
+      const ease = 1 - (1 - u) ** 3;
+      // The vehicle's focus point (its middle) travels up into the bay.
+      target.copy(bayWorld);
+      target.y -= DOCK_FROM * (1 - ease) + 4;
+      site.group.updateMatrixWorld(true);
+      site.vehicle.position.copy(site.group.worldToLocal(local.copy(target))).sub(style.focus);
+      site.vehicle.rotation.set(0, 0, 0);
+      site.vehicle.updateMatrixWorld(true);
+      flame.scale.setScalar(style.flame * (0.5 - 0.4 * u));
+      flame.visible = style.flame > 0 && u < 1;
+      glow.intensity = 0;
+      stepSmoke(1 / 60, 0, false);
+      camera.position.copy(DOCK_CAMERA).applyMatrix4(shipFrame);
+      lookAt.copy(bayWorld).lerp(target, 0.5);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(lookAt);
+    },
+
     /** Starts the sequence: the camera moves to the pad. */
     begin() {
       active = true;
