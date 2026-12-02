@@ -10,6 +10,7 @@ body {
   overflow: hidden;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: var(--ui-text);
+  background: var(--ui-backdrop);
   user-select: none;
 }
 
@@ -107,82 +108,129 @@ body {
   display: none !important;
 }
 
+/*
+ * Title, loading and pause screen: the name top left, one line of status
+ * under it, the server in the bottom-left corner. Over the slowly turning
+ * aerial view before the first start; dimmed over the game when paused.
+ */
 .overlay {
   position: fixed;
   inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--ui-overlay);
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
   cursor: pointer;
+  background: linear-gradient(160deg, var(--ui-overlay) 0%, transparent 45%);
+  animation: overlay-in 0.4s ease-out;
 }
 
 .overlay[data-state='loading'],
 .overlay[data-state='error'] {
   cursor: progress;
+  background: var(--ui-backdrop);
 }
 
-.overlay-card {
-  max-width: 560px;
-  display: grid;
-  gap: 16px;
-  text-align: center;
+.overlay[data-state='paused'] {
+  background: var(--ui-overlay);
 }
 
-.overlay-card h1 {
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.title h1 {
   margin: 0;
-  font-size: clamp(32px, 7vw, 64px);
-  letter-spacing: 0.3em;
+  font-size: 22px;
   font-weight: 800;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  line-height: 1;
 }
 
-.tagline {
-  margin: -8px 0 0;
+.title-action {
+  margin: 8px 0 0;
+  font-size: 13px;
   color: var(--ui-textMuted);
 }
 
-.overlay-action {
-  margin: 8px 0;
-  font-size: 18px;
-  font-weight: 600;
+.overlay[data-state='title'] .title-action,
+.overlay[data-state='paused'] .title-action {
+  color: var(--ui-text);
 }
 
-.overlay[data-state='error'] .overlay-action {
+.overlay[data-state='loading'] .title-action::after {
+  content: '';
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+  animation: ellipsis 1.2s steps(4) infinite;
+}
+
+@keyframes ellipsis {
+  0% {
+    content: '';
+  }
+  25% {
+    content: '.';
+  }
+  50% {
+    content: '..';
+  }
+  75% {
+    content: '...';
+  }
+}
+
+.overlay[data-state='error'] .title-action {
   color: var(--ui-error);
 }
 
-.controls,
-.hud-status {
+.title-status {
   margin: 0;
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: var(--ui-panel);
-  font-size: 13px;
-  display: grid;
-  gap: 4px;
-  text-align: left;
-}
-
-.controls div,
-.hud-status div {
   display: flex;
-  gap: 12px;
-}
-
-.controls dt,
-.hud-status dt {
-  width: 64px;
-  flex: none;
+  gap: 10px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--ui-textMuted);
 }
 
-.controls dd,
-.hud-status dd {
-  margin: 0;
+.title-status > * + *::before {
+  content: '·';
+  margin-right: 10px;
+  color: var(--ui-textMuted);
 }
 
-.hud-status dd {
-  font-family: ui-monospace, monospace;
+.title-status [data-state]::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 7px 1px 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Online: only the dot is green. */
+.title-status [data-state='ok'] {
+  color: var(--ui-textMuted);
+}
+
+.title-status [data-state='ok']::before {
+  background: var(--ui-ok);
+}
+
+#hud[data-title] {
+  display: none;
+}
+
+/* Fades in when the camera lands from the title view. */
+#hud:not([data-title]) {
+  animation: overlay-in 0.5s ease-out;
 }
 
 [data-state='ok'] {

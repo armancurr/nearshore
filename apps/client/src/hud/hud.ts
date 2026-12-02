@@ -63,6 +63,7 @@ export function createHud() {
   const debug = $('debug');
   const overlay = $('overlay');
   const overlayAction = $('overlay-action');
+  const players = $('players');
   const prompt = $('prompt');
   const promptKey = $('prompt-key');
   const promptText = $('prompt-text');
@@ -94,8 +95,9 @@ export function createHud() {
   let toastTimer = 0;
 
   return {
+    /** Loading step, e.g. "Loading terrain" (the screen animates its own dots). */
     setLoading(text: string) {
-      overlayAction.textContent = text;
+      overlayAction.textContent = text.replace(/(…|\.{3})$/, '');
       overlay.dataset.state = 'loading';
     },
     setError(text: string) {
@@ -141,14 +143,27 @@ export function createHud() {
       result.hidden = false;
       hudRoot.setAttribute('data-ended', '');
     },
-    /** Shows the pause/start overlay when not playing. */
-    setPlaying(playing: boolean) {
+    /**
+     * Before the first start (`started` false): the title over the aerial view.
+     * After it: the pause screen whenever not playing.
+     */
+    setPlaying(playing: boolean, started: boolean) {
       overlay.hidden = playing;
       crosshair.hidden = !playing;
       if (!playing) {
-        overlay.dataset.state = 'ready';
-        overlayAction.textContent = 'Click to play · or press any button on a gamepad';
+        overlay.dataset.state = started ? 'paused' : 'title';
+        overlayAction.textContent = started ? 'Paused · click to resume' : 'Click to play';
       }
+    },
+    /** Hides the in-game HUD (clock, hotbar…) while the camera is up in the title view. */
+    setTitleView(on: boolean) {
+      if (hudRoot.hasAttribute('data-title') !== on) hudRoot.toggleAttribute('data-title', on);
+    },
+    /** Players in this match, next to the server status (null hides it: solo). */
+    setPlayers(count: number | null) {
+      players.hidden = count === null;
+      const text = count === null ? '' : `${count} ${count === 1 ? 'player' : 'players'} in match`;
+      if (players.textContent !== text) players.textContent = text;
     },
     setClock(elapsedMs: number, timeScale: number) {
       const text = formatClock(remainingMs(elapsedMs));

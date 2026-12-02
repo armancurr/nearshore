@@ -74,6 +74,15 @@ const TIME_SCALES = [1, 5, 20, 60] as const;
 const CHASE = { minPitch: -0.85, maxPitch: 0.2 } as const;
 /** Seconds without mouse/stick look before the chase camera swings back behind the vehicle. */
 const CHASE_RECENTER_DELAY = 1.2;
+/**
+ * Title screen: the camera circles the main island from above until the first
+ * start. Distance and height from the island's middle (m), seconds per turn.
+ */
+const TITLE_ORBIT = { radius: 350, height: 170, lookHeight: 10, period: 150 } as const;
+/** Then it flies down into the player's eyes over this many seconds. */
+const TITLE_DESCENT = 1.6;
+/** The title view is lit as at this match minute (morning sun), easing back to the real clock on the way down. */
+const TITLE_SKY_MINUTE = 3;
 
 export interface GameOptions {
   seed: number;
@@ -104,6 +113,19 @@ export function optionsFromUrl(serverUrl: string, search = window.location.searc
   };
 }
 
+/** A clear-sky version of `w` for the title view, back to `w` itself as `t` goes 0 → 1. */
+function titleWeather(w: WeatherState, t: number): WeatherState {
+  if (t >= 1) return w;
+  const k = THREE.MathUtils.smootherstep(t, 0, 1);
+  const clear = { cloud: Math.min(w.cloud, 0.3), rain: 0, fog: 0, storm: 0 };
+  return {
+    cloud: THREE.MathUtils.lerp(clear.cloud, w.cloud, k),
+    rain: THREE.MathUtils.lerp(clear.rain, w.rain, k),
+    fog: THREE.MathUtils.lerp(clear.fog, w.fog, k),
+    storm: THREE.MathUtils.lerp(clear.storm, w.storm, k),
+  };
+}
+
 /** URL for another match: a new island, or the same seed again. */
 function matchUrl(seed: number): string {
   const url = new URL(window.location.href);
@@ -123,12 +145,12 @@ function matchUrl(seed: number): string {
 export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: GameOptions) {
   let net: NetGame | null = null;
   if (options.match) {
-    hud.setLoading(`Joining match “${options.match}”…`);
+    hud.setLoading(`Joining match “${options.match}”`);
     net = await joinMatch(matchSocketUrl(options.serverUrl, options.match), options.name, (text, warn) => hud.setNet(text, warn));
   }
   const seed = net ? net.first.seed : options.seed;
 
-  hud.setLoading('Generating islands…');
+  hud.setLoading('Generating islands');
   const archipelago = generateArchipelago(seed);
   const forced = net ? null : options.escapes;
   const escapeRules = forced === null || forced === 'all' ? content.escapes : content.escapes.filter((e) => forced.includes(e.id));
@@ -166,7 +188,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const grass = createGrassField(groundAtlas, palette);
   scene.add(grass.group);
 
-  hud.setLoading('Loading terrain and vegetation…');
+  hud.setLoading('Loading the world');
   const [terrainTextures, plantModels, rockModels, treeModels, itemModels, marinaModels] = await Promise.all([
     loadTerrainTextures(renderer),
     loadNatureModels(PLANTS_URL),
@@ -253,14 +275,21 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const input = new InputManager(canvas);
   /** Set once the match is decided; the loop keeps rendering the world behind the result screen. */
   let ended: MatchOutcome | null = null;
+  /**
+   * False on the title screen (the aerial orbit, solo clock stopped) until the
+   * first click or gamepad button; then the camera flies down to the player.
+   */
+  let started = false;
+  /** Seconds since the start, for the descent from the title view. */
+  let sinceStart = 0;
   canvas.addEventListener('click', () => {
     if (!ended) void input.requestPointerLock();
   });
   document.getElementById('overlay')?.addEventListener('click', () => void input.requestPointerLock());
   input.onActiveChange((active) => {
-    if (!ended) hud.setPlaying(active);
+    if (active && !started) started = true;
+    if (!ended) hud.setPlaying(active, started);
   });
-  hud.setPlaying(false);
 
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = canvas;
@@ -535,7 +564,24 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     }
   };
 
+  /** Title view: circling the main island, `seconds` into the turn. */
+  const titleCenter = new THREE.Vector3(mainIsland.center.x, TITLE_ORBIT.lookHeight, mainIsland.center.z);
+  const titlePose = (seconds: number, out: THREE.Object3D) => {
+    const a = (seconds / TITLE_ORBIT.period) * Math.PI * 2;
+    out.position.set(
+      titleCenter.x + Math.sin(a) * TITLE_ORBIT.radius,
+      TITLE_ORBIT.height,
+      titleCenter.z + Math.cos(a) * TITLE_ORBIT.radius,
+    );
+    out.lookAt(titleCenter);
+  };
+  /** Where the descent starts from: the title view at the moment of the click. */
+  const descentFrom = new THREE.Object3D();
+  const eye = new THREE.Quaternion();
+  titlePose(0, camera);
+
   await warmUp(renderer, scene, camera, vehicles.riders);
+  hud.setPlaying(false, false);
   last = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
@@ -547,12 +593,15 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     input.poll();
     if (input.pressed('pause')) input.release();
     if (input.pressed('debugOverlay')) hud.toggleDebug();
-    if (input.pressed('map') && !ended) map.setOpen(!map.open);
+    if (input.pressed('map') && !ended && started) map.setOpen(!map.open);
     if (net) timeScaleIndex = 0;
     else if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
     if (!net && input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
 
-    const weather = weatherAt(forecast, elapsedMs);
+    // The title view gets a clear morning sky (fog and dawn would hide the islands from up there);
+    // the forecast and the real time of day come back on the way down.
+    const descent = started ? Math.min(sinceStart / TITLE_DESCENT, 1) : 0;
+    const weather = titleWeather(weatherAt(forecast, elapsedMs), descent);
     // Aboard: the player stops, the camera goes to the launch (a `hold` launch only for the pickup).
     const launch = escapes.launching(elapsedMs);
     const toLiftoffMs = launch?.remainingMs ?? null;
@@ -611,15 +660,28 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         );
         camera.lookAt(chaseTarget);
       }
+      if (!started) {
+        titlePose(now / 1000, camera);
+        descentFrom.position.copy(camera.position);
+        descentFrom.quaternion.copy(camera.quaternion);
+      } else if (sinceStart < TITLE_DESCENT) {
+        // Ease from the frozen title view into wherever the player is looking now.
+        sinceStart += dt;
+        const t = THREE.MathUtils.smootherstep(sinceStart / TITLE_DESCENT, 0, 1);
+        eye.copy(camera.quaternion);
+        camera.position.lerpVectors(descentFrom.position, camera.position, t);
+        camera.quaternion.slerpQuaternions(descentFrom.quaternion, eye, t);
+      }
       if (devCamera) {
         camera.position.copy(devCamera.from);
         camera.lookAt(devCamera.to);
       }
     }
 
-    // The match clock stops when it's decided.
+    // The match clock stops when it's decided. Solo it waits on the title screen; online it's the server's.
     if (!ended || ended.kind === 'lost') {
-      elapsedMs = net ? serverElapsed() : Math.min(elapsedMs + dt * 1000 * timeScale, MATCH_DURATION_MS);
+      if (net) elapsedMs = serverElapsed();
+      else if (started) elapsedMs = Math.min(elapsedMs + dt * 1000 * timeScale, MATCH_DURATION_MS);
     }
     const { outcome, entry: decided } = escapes.outcome(elapsedMs);
     if (outcome.kind === 'escaped') {
@@ -649,6 +711,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     ship?.update(shipPose, camera, sky.lighting.skyHorizon, now / 1000, Math.max(weather.fog * 0.9, weather.storm * 0.7, weather.cloud * 0.35));
     if (ship && map.open) map.setShip(orbit.points, shipPose);
     hud.setCinematic(aboard || ended !== null);
+    hud.setTitleView(descent < 1);
 
     // Lightning since last frame (none across a jump in the clock).
     const strikes =
@@ -659,19 +722,24 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     weatherView.update(weather, camera, dt, now / 1000, strikes, placesView.indoors);
     hud.setWeather(weatherName(weather));
 
-    const skyState = skyStateAt(elapsedMs);
-    sky.update(skyState, camera, feet, now / 1000, weather, weatherView.flash);
+    const skyState = skyStateAt(
+      descent >= 1 ? elapsedMs : THREE.MathUtils.lerp(TITLE_SKY_MINUTE * 60_000, elapsedMs, THREE.MathUtils.smootherstep(descent, 0, 1)),
+    );
+    sky.update(skyState, camera, started ? feet : titleCenter, now / 1000, weather, weatherView.flash);
     water.update(camera, sky.lighting, now / 1000, swellScale(weather));
     grass.update(now / 1000);
     placesView.update(feet, dt);
     worldItems.update(camera.position);
-    if (net) avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS));
+    if (net) {
+      avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS));
+      hud.setPlayers(avatars.count + 1);
+    }
 
     camera.updateMatrixWorld();
     camera.getWorldDirection(viewDir);
     for (const v of vegetation) v.update(camera, now / 1000);
     escapes.beginFrame(elapsedMs);
-    const playing = !aboard && !ended;
+    const playing = started && !aboard && !ended;
     if (driving !== null && playing) {
       hud.setPrompt(VEHICLE_KINDS[driving.kind].leave, 'E');
       if (input.pressed('interact')) leaveVehicle();
@@ -689,7 +757,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     viewmodel.update(dt, camera, sky.lighting, player.speed, player.grounded || player.mode === 'swim');
 
     renderer.render(scene, camera);
-    if (!aboard && driving === null) viewmodel.render(renderer);
+    if (started && !aboard && driving === null) viewmodel.render(renderer);
     hud.setClock(elapsedMs, timeScale);
     map.update(feet.x, feet.z, player.yaw);
 

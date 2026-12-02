@@ -252,6 +252,8 @@ export interface Palette {
     textMuted: string;
     panel: string;
     overlay: string;
+    /** Behind everything before the world has drawn (loading screen, page background). */
+    backdrop: string;
     crosshair: string;
     /** Inventory slot background, its border, and the selected slot's border. */
     slot: string;
@@ -510,6 +512,7 @@ export const palette: Palette = {
     textMuted: '#c8c0b6',
     panel: 'rgba(20, 18, 16, 0.55)',
     overlay: 'rgba(14, 12, 10, 0.62)',
+    backdrop: sky.abyss,
     crosshair: 'rgba(244, 239, 232, 0.85)',
     slot: 'rgba(20, 18, 16, 0.45)',
     slotBorder: 'rgba(244, 239, 232, 0.18)',

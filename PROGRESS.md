@@ -98,6 +98,7 @@ Focus: performance, realism, looks. Switched off for now in `WORLD_FEATURES` (no
 - [x] Sprint much faster (7.5 → 13 m/s)
 - [x] Driftwood rests on the ground along its whole length
 - [x] Rendering fixes (2026-12-02): terrain LOD chunks switch back to full detail up close (the LOD hysteresis was 20 instead of a fraction, so a chunk once seen from afar stayed coarse: holes in the ground and grass hanging in the air), skirts on every level sized from the measured edge gap; grass sits on the drawn triangles instead of a bilinear blend; trees and boulders draw out to the fog line with their lightest LOD (the far blob canopy is gone), vegetation is frustum-culled; leaf cut-outs keep their body at distance (mip-scaled alpha test); the sea is mixed from the sky swatches (petrol slate, glacial teal) instead of a saturated blue
+- [x] Title screen (2026-12-03): the loading and start screen is just the name top left, one status line under it, and the server (and players in the match, online) bottom left; controls and build hashes are gone (hashes in the server status tooltip). Before the first click the camera circles the main island from 170 m up under a clear morning sky, the solo clock waits, and the HUD stays hidden; on start it flies down into the player's eyes in 1.6 s while the forecast and real time of day ease back in. Pause is the same screen, dimmed. No unstyled flash on load: the page stays hidden until main.ts has applied the palette
 
 ## Phase 10 — Wildlife
 

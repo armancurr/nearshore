@@ -15,10 +15,10 @@ const SERVER_URL =
     : import.meta.env.VITE_SERVER_URL || window.location.origin;
 
 applyPaletteToCss(palette);
+// Styles and palette are in: show the page (index.html hides it until now).
+document.documentElement.dataset.ready = '';
 
 const $ = (id: string) => document.getElementById(id)!;
-$('protocol-version').textContent = `v${PROTOCOL_VERSION}`;
-$('content-hash').textContent = contentHash;
 
 const hud = createHud();
 startGame(document.querySelector<HTMLCanvasElement>('#scene')!, hud, optionsFromUrl(SERVER_URL)).catch(
@@ -30,18 +30,19 @@ startGame(document.querySelector<HTMLCanvasElement>('#scene')!, hud, optionsFrom
 
 async function checkServer(): Promise<void> {
   const el = $('server-status');
+  const build = `protocol v${PROTOCOL_VERSION} · content ${contentHash}`;
+  el.title = build;
   try {
     const res = await fetch(`${SERVER_URL}/health`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const health = (await res.json()) as HealthResponse;
     const mismatch =
       health.protocolVersion !== PROTOCOL_VERSION || health.contentHash !== contentHash;
-    el.textContent = mismatch
-      ? `${health.environment}, version mismatch (refresh)`
-      : `${health.environment}, online`;
+    el.textContent = mismatch ? `${health.environment} server · outdated, refresh` : `${health.environment} server`;
+    el.title = `${build}\nserver: protocol v${health.protocolVersion} · content ${health.contentHash}`;
     el.dataset.state = mismatch ? 'warn' : 'ok';
   } catch {
-    el.textContent = 'offline';
+    el.textContent = 'Offline';
     el.dataset.state = 'error';
   }
 }

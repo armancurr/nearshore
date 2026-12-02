@@ -6,11 +6,16 @@
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/icon-512.png" />
     <title>Nearshore</title>
+    <!-- Until main.ts has applied the palette: a dark page and nothing unstyled on it. -->
+    <style>
+      html { color-scheme: dark; background: Canvas; }
+      html:not([data-ready]) body { visibility: hidden; }
+    </style>
   </head>
   <body>
     <canvas id="scene"></canvas>
 
-    <div id="hud">
+    <div id="hud" data-title>
       <div class="hud-clock" aria-live="off">
         <span id="clock-time">30:00</span>
         <span id="clock-phase" data-phase="day">Day</span>
@@ -57,30 +62,11 @@
     </section>
 
     <div id="overlay" class="overlay" data-state="loading">
-      <div class="overlay-card">
-        <h1>NEARSHORE</h1>
-        <p class="tagline">Eight strangers. One dying world. One seat off the globe.</p>
-        <p id="overlay-action" class="overlay-action">Loading…</p>
-        <dl class="controls">
-          <div><dt>Move</dt><dd>W A S D · left stick</dd></div>
-          <div><dt>Look</dt><dd>Mouse · right stick</dd></div>
-          <div><dt>Sprint</dt><dd>Shift · L3 / LB</dd></div>
-          <div><dt>Jump</dt><dd>Space · A</dd></div>
-          <div><dt>Pick up</dt><dd>E · X</dd></div>
-          <div><dt>Repair</dt><dd>Hold E · X at a fault</dd></div>
-          <div><dt>Drop</dt><dd>G · D-pad down</dd></div>
-          <div><dt>Slots</dt><dd>1–6 · wheel · D-pad ◀ ▶ / RB</dd></div>
-          <div><dt>Faults</dt><dd>Tab · Select</dd></div>
-          <div><dt>Map</dt><dd>M · D-pad ▲</dd></div>
-          <div><dt>Pause</dt><dd>Esc · Start</dd></div>
-          <div><dt>Debug</dt><dd>F3 / ` stats · [ ] time speed</dd></div>
-        </dl>
-        <dl class="hud-status">
-          <div><dt>Server</dt><dd id="server-status">checking…</dd></div>
-          <div><dt>Protocol</dt><dd id="protocol-version"></dd></div>
-          <div><dt>Content</dt><dd id="content-hash"></dd></div>
-        </dl>
-      </div>
+      <header class="title">
+        <h1>Nearshore</h1>
+        <p id="overlay-action" class="title-action">Loading…</p>
+      </header>
+      <p class="title-status"><span id="server-status">Connecting…</span><span id="players" hidden></span></p>
     </div>
 
     <script type="module" src="/src/main.ts"></script>
