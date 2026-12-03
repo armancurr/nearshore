@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @nearshore/client --filter @nearshore/server dev",
+    "dev": "pnpm --filter @nearshore/client dev",
     "dev:client": "pnpm --filter @nearshore/client dev",
     "dev:server": "pnpm --filter @nearshore/server dev",
     "build": "pnpm -r build",

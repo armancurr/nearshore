@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, renameSync } from 'node:fs';
 import { extname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cloudflare } from '@cloudflare/vite-plugin';
 import { defineConfig } from 'vite';
 
 const publicAssets = fileURLToPath(new URL('./public/assets/', import.meta.url));
@@ -33,12 +34,17 @@ function fingerprintWorld() {
 
 export default defineConfig(({ command, mode }) => {
   const assets = command === 'build' ? fingerprintAssets() : {};
+  // In dev the game server (Worker + MatchDO) runs inside this Vite server: one
+  // process, one port, the next free one when 5173 is taken (other worktrees).
+  // Production still builds the Worker with `wrangler deploy` in apps/server.
+  process.env.CLOUDFLARE_ENV ??= 'dev';
+  const devServer = command === 'serve' ? [cloudflare({ configPath: '../server/wrangler.jsonc' })] : [];
   return {
     define: {
       __ASSET_PATHS__: JSON.stringify(assets),
       __WORLD_CACHE_VERSION__: JSON.stringify(command === 'build' ? fingerprintWorld() : ''),
     },
-    plugins: [{
+    plugins: [...devServer, {
       name: 'nearshore-immutable-assets',
       apply: 'build',
       writeBundle(output) {
@@ -50,12 +56,6 @@ export default defineConfig(({ command, mode }) => {
     }],
     server: {
       port: 5173,
-      strictPort: true,
-      proxy: {
-        '^/health(?:\\?|$)': 'http://127.0.0.1:8787',
-        '/dev/match/': 'http://127.0.0.1:8787',
-        '^/match/[^/]+/ws(?:\\?|$)': { target: 'http://127.0.0.1:8787', ws: true },
-      },
     },
     build: {
       target: 'es2023',

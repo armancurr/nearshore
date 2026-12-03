@@ -14,7 +14,7 @@ First-person multiplayer survival / escape race. **The design source of truth is
 
 ```sh
 pnpm install
-pnpm dev            # browser on :5173, Vite proxies API and WebSocket traffic to Wrangler on loopback :8787
+pnpm dev            # browser on :5173 (next free port if taken); the Worker + MatchDO run inside Vite via @cloudflare/vite-plugin, so worktrees never collide
 pnpm typecheck      # tsc in every workspace (TypeScript 7)
 pnpm test           # vitest across packages/*
 pnpm build          # client bundle + server dry-run bundle
