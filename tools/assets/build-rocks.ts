@@ -55,7 +55,8 @@ export const ROCKS: RockSource[] = [
   { id: 'dead_tree_trunk_02', triangles: 1800 },
 ];
 
-const OUT = resolve(import.meta.dirname, '../../apps/client/public/assets/rocks/rocks.glb');
+const ULTRA = process.argv.includes('--ultra');
+const OUT = resolve(import.meta.dirname, '../../apps/client/public/assets/rocks', ULTRA ? 'rocks-ultra.glb' : 'rocks.glb');
 
 function triangleCountOf(prim: Primitive): number {
   return (prim.getIndices()?.getCount() ?? 0) / 3;
@@ -104,8 +105,8 @@ function simplifyRock(prim: Primitive, triangles: number): void {
 }
 
 /** Splits a source into one root node per rock, normalized and simplified. */
-async function loadRocks(io: NodeIO, source: RockSource): Promise<Document> {
-  const doc = await io.read(await fetchPolyHavenModel(source.id));
+async function loadRocks(io: NodeIO, source: RockSource, file: string): Promise<Document> {
+  const doc = await io.read(file);
   const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0]!;
   const meshNodes = doc
     .getRoot()
@@ -125,7 +126,8 @@ async function loadRocks(io: NodeIO, source: RockSource): Promise<Document> {
 
     const before = triangleCount(node);
     for (const prim of node.getMesh()!.listPrimitives()) {
-      simplifyRock(prim, Math.round((source.triangles * triangleCountOf(prim)) / before));
+      const budget = source.triangles * (ULTRA ? 5 : 1);
+      simplifyRock(prim, Math.round((budget * triangleCountOf(prim)) / before));
     }
 
     // Normalize: 1 m footprint, centered, resting on y = 0.
@@ -145,7 +147,7 @@ async function loadRocks(io: NodeIO, source: RockSource): Promise<Document> {
       const mesh = doc.createMesh(`${name}_pebble`);
       for (const original of node.getMesh()!.listPrimitives()) {
         const prim = original.clone().setIndices(original.getIndices()!.clone());
-        simplifyRock(prim, source.pebbleTriangles);
+        simplifyRock(prim, source.pebbleTriangles * (ULTRA ? 4 : 1));
         mesh.addPrimitive(prim);
       }
       const pebble = doc.createNode(`${name}_pebble`).setMesh(mesh);
@@ -172,7 +174,8 @@ async function main(): Promise<void> {
     .registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
 
   const docs: Document[] = [];
-  for (const source of ROCKS) docs.push(await loadRocks(io, source));
+  const files = await Promise.all(ROCKS.map((source) => fetchPolyHavenModel(source.id, ULTRA ? '2k' : '1k')));
+  for (const [i, source] of ROCKS.entries()) docs.push(await loadRocks(io, source, files[i]!));
 
   const target = docs[0]!;
   const scene = target.getRoot().getDefaultScene() ?? target.getRoot().listScenes()[0]!;
@@ -187,7 +190,7 @@ async function main(): Promise<void> {
     unpartition(),
     dedup(),
     prune(),
-    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024], quality: 82 }),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: ULTRA ? [2048, 2048] : [1024, 1024], quality: ULTRA ? 92 : 82 }),
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
   );
   await io.write(OUT, target);

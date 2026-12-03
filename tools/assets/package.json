@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "terrain": "node build-terrain.ts",
+    "terrain:ultra": "node build-terrain.ts --ultra",
     "rocks": "node build-rocks.ts",
+    "rocks:ultra": "node build-rocks.ts --ultra",
     "props": "node build-props.ts",
     "trees": "node build-trees.ts",
     "plants": "node build-plants.ts",

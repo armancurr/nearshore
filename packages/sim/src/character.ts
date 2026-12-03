@@ -75,17 +75,23 @@ const clampInput = (v: number) => (Number.isFinite(v) ? Math.max(-1, Math.min(1,
 export function stepCharacter(world: CollisionWorld, s: CharacterState, input: CharacterInput, dt: number): CharacterState {
   const move = { x: clampInput(input.mx), y: clampInput(input.my) };
   const yaw = Number.isFinite(input.yaw) ? input.yaw : 0;
-  const mode = moveMode(s.y, input.sprint, move.y > 0.1);
-  const wish = wishVelocity(move, yaw, speedFor(mode));
+  const depth = Math.max(0, SEA_LEVEL - s.y);
+  const mode = s.mode === 'swim' && depth > P.swimExitDepth ? 'swim' : moveMode(s.y, input.sprint, move.y > 0.1);
+  const wade = Math.min(1, Math.max(0, (depth - 0.08) / (P.swimDepth - 0.08)));
+  const speed = speedFor(mode);
+  const wish = wishVelocity(move, yaw, mode === 'swim' ? speed : speed + (P.swimSpeed - speed) * wade);
   let { vx, vy, vz } = s;
   let grounded = s.grounded;
 
   if (mode === 'swim') {
-    const h = approach({ x: vx, z: vz }, wish, P.groundAccel * 0.4 * dt);
-    vx = h.x;
-    vz = h.z;
-    // Float with the head above water; bob toward the float line.
-    vy = Math.max(-3, Math.min(3, (SEA_LEVEL - P.floatDepth - s.y) * 4));
+    const response = 1 - Math.exp(-P.swimResponse * dt);
+    vx += (wish.x - vx) * response;
+    vz += (wish.z - vz) * response;
+    // Critically damped buoyancy. Preserve entry momentum and settle at the surface.
+    const spring = P.buoyancyResponse;
+    const displacement = s.y - (SEA_LEVEL - P.floatDepth);
+    const equilibriumVelocity = (vy - spring * (vy + spring * displacement) * dt) * Math.exp(-spring * dt);
+    vy = Math.max(-5, Math.min(4, equilibriumVelocity));
   } else {
     const h = approach({ x: vx, z: vz }, wish, (grounded ? P.groundAccel : P.airAccel) * dt);
     vx = h.x;
@@ -111,10 +117,12 @@ export function stepCharacter(world: CollisionWorld, s: CharacterState, input: C
     x += wantX / steps;
     z += wantZ / steps;
     // Too steep to walk up: stay put on this sub-step.
-    if (grounded && mode !== 'swim') {
+    if (grounded || mode === 'swim') {
       const before = world.ground.heightAt(px, pz);
       const after = world.ground.heightAt(x, z);
-      if (after > before + 1e-3 && world.ground.slopeAt(x, z) > climbLimit) {
+      const steep = after > Math.max(before, mode === 'swim' ? s.y : before) + 1e-3 &&
+        world.ground.slopeAt(x, z) > climbLimit;
+      if (steep || (mode === 'swim' && after > s.y + P.stepHeight)) {
         x = px;
         z = pz;
         continue;
@@ -129,7 +137,10 @@ export function stepCharacter(world: CollisionWorld, s: CharacterState, input: C
   let y = s.y + vy * dt;
   const floor = supportHeight(world, x, z, Math.max(s.y, y));
   if (mode === 'swim') {
-    if (y < floor) y = floor;
+    if (y < floor) {
+      y = floor;
+      if (vy < 0) vy = 0;
+    }
     grounded = false;
   } else if (y <= floor) {
     y = floor;

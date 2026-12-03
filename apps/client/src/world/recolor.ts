@@ -76,7 +76,7 @@ vec3 recolor(vec3 albedo, vec3 dark, vec3 mid, vec3 light, vec2 stats) {
  * Gradient-maps a standard material's albedo texture onto `ramp` (for props
  * that need nothing else from their shader). No-op without a map.
  */
-export function applyRecolor(material: THREE.MeshStandardMaterial, ramp: Ramp): void {
+export function applyRecolor(material: THREE.MeshStandardMaterial, ramp: Ramp, sourceColor = 0): void {
   if (!material.map) return;
   const [dark, mid, light] = rampColors(ramp);
   const stats = textureStats(material.map);
@@ -85,6 +85,7 @@ export function applyRecolor(material: THREE.MeshStandardMaterial, ramp: Ramp): 
     shader.uniforms.uRampMid = { value: mid };
     shader.uniforms.uRampLight = { value: light };
     shader.uniforms.uLumaStats = { value: stats };
+    shader.uniforms.uSourceColor = { value: sourceColor };
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -93,13 +94,15 @@ export function applyRecolor(material: THREE.MeshStandardMaterial, ramp: Ramp): 
         uniform vec3 uRampMid;
         uniform vec3 uRampLight;
         uniform vec2 uLumaStats;
+        uniform float uSourceColor;
         ${RECOLOR_GLSL}`,
       )
       .replace(
         '#include <map_fragment>',
         /* glsl */ `#ifdef USE_MAP
           vec4 sampledDiffuseColor = texture2D(map, vMapUv);
-          diffuseColor *= vec4(recolor(sampledDiffuseColor.rgb, uRampDark, uRampMid, uRampLight, uLumaStats), sampledDiffuseColor.a);
+          vec3 mapped = recolor(sampledDiffuseColor.rgb, uRampDark, uRampMid, uRampLight, uLumaStats);
+          diffuseColor *= vec4(mix(mapped, sampledDiffuseColor.rgb, uSourceColor), sampledDiffuseColor.a);
         #endif`,
       );
   };

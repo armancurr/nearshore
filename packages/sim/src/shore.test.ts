@@ -12,8 +12,14 @@ describe('shore dressing', () => {
       const lagoons = archipelago.islands.filter((i) => i.terrain.sites.lagoon);
       const rocks = shore.pieces.filter((p) => p.look === 'rock');
       const logs = shore.pieces.filter((p) => p.look === 'driftwood');
+      const wrack = rocks.filter((p) => p.model.endsWith('_pebble'));
       expect(rocks.length).toBeGreaterThan(lagoons.length * 8);
       expect(logs.length).toBeGreaterThan(archipelago.islands.length * 3);
+      expect(wrack.length).toBeGreaterThan(0);
+      for (const stone of wrack) {
+        expect(stone.scale[0]).toBeLessThan(SHORE.solidFrom);
+        expect(archipelago.heightAt(stone.x, stone.z)).toBeGreaterThanOrEqual(SEA_LEVEL - 0.15);
+      }
       // Big rocks are solid, small ones aren't.
       expect(shore.cylinders.length).toBe(rocks.filter((r) => r.scale[0] >= SHORE.solidFrom).length);
       for (const log of logs) expect(archipelago.heightAt(log.x, log.z)).toBeGreaterThan(SEA_LEVEL + 0.2);

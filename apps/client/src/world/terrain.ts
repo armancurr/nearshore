@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetUrl } from '../render/asset-url.ts';
 import {
   islandForestField,
   createNoise2D,
@@ -10,6 +11,7 @@ import {
   type Terrain,
 } from '@nearshore/sim';
 import type { Palette } from '../theme/palette.ts';
+import { BEACH_GRASS_START, COASTAL_SURFACE_GLSL } from './coastal-surface.ts';
 import { luminanceStats, rampColors, RECOLOR_GLSL, type LuminanceStats } from './recolor.ts';
 
 /**
@@ -66,9 +68,6 @@ const LODS: readonly { step: number; distance: number }[] = [
 const LOD_HYSTERESIS = 0.08;
 /** Skirt depth on top of the measured edge gap, in meters. */
 const SKIRT_MARGIN = 0.6;
-const TEXTURE_SIZE = 1024;
-
-export const TERRAIN_TEXTURE_URL = `${import.meta.env.BASE_URL}assets/terrain/`;
 
 export interface TerrainTextures {
   albedo: THREE.DataArrayTexture;
@@ -79,19 +78,21 @@ export interface TerrainTextures {
 }
 
 export async function loadTerrainTextures(
-  renderer: THREE.WebGLRenderer,
-  baseUrl: string = TERRAIN_TEXTURE_URL,
+  anisotropy: number,
+  detail: boolean,
 ): Promise<TerrainTextures> {
+  const size = detail ? 2048 : 1024;
+  const directory = detail ? 'terrain-ultra' : 'terrain';
   const stats: LuminanceStats[] = [];
   const load = async (kind: 'albedo' | 'normal', colorSpace: THREE.ColorSpace) => {
-    const layers = await Promise.all(
-      TERRAIN_LAYERS.map((layer) => loadPixels(`${baseUrl}${layer}_${kind}.webp`)),
-    );
-    if (kind === 'albedo') stats.push(...layers.map((pixels) => luminanceStats(pixels, 7)));
-    const layerBytes = TEXTURE_SIZE * TEXTURE_SIZE * 4;
-    const data = new Uint8Array(layerBytes * layers.length);
-    layers.forEach((pixels, i) => data.set(pixels, i * layerBytes));
-    const texture = new THREE.DataArrayTexture(data, TEXTURE_SIZE, TEXTURE_SIZE, layers.length);
+    const layerBytes = size * size * 4;
+    const data = new Uint8Array(layerBytes * TERRAIN_LAYERS.length);
+    await Promise.all(TERRAIN_LAYERS.map(async (layer, i) => {
+      const pixels = await loadPixels(assetUrl(`${directory}/${layer}_${kind}.webp`), size);
+      if (kind === 'albedo') stats[i] = luminanceStats(pixels, detail ? 14 : 7);
+      data.set(pixels, i * layerBytes);
+    }));
+    const texture = new THREE.DataArrayTexture(data, size, size, TERRAIN_LAYERS.length);
     texture.format = THREE.RGBAFormat;
     texture.type = THREE.UnsignedByteType;
     texture.colorSpace = colorSpace;
@@ -100,7 +101,7 @@ export async function loadTerrainTextures(
     texture.magFilter = THREE.LinearFilter;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
-    texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    texture.anisotropy = anisotropy;
     texture.needsUpdate = true;
     return texture;
   };
@@ -112,7 +113,7 @@ export async function loadTerrainTextures(
 }
 
 /** Decodes an image to raw RGBA, bottom row first (GL texture convention). */
-async function loadPixels(url: string): Promise<Uint8ClampedArray> {
+async function loadPixels(url: string, size: number): Promise<Uint8ClampedArray> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`terrain texture ${url}: HTTP ${res.status}`);
   const bitmap = await createImageBitmap(await res.blob(), {
@@ -120,18 +121,21 @@ async function loadPixels(url: string): Promise<Uint8ClampedArray> {
     colorSpaceConversion: 'none',
     premultiplyAlpha: 'none',
   });
-  if (bitmap.width !== TEXTURE_SIZE || bitmap.height !== TEXTURE_SIZE) {
-    throw new Error(`terrain texture ${url}: expected ${TEXTURE_SIZE}px, got ${bitmap.width}×${bitmap.height}`);
+  try {
+    if (bitmap.width !== size || bitmap.height !== size) {
+      throw new Error(`terrain texture ${url}: expected ${size}px, got ${bitmap.width}×${bitmap.height}`);
+    }
+    const canvas = new OffscreenCanvas(size, size);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('2D canvas unavailable');
+    ctx.drawImage(bitmap, 0, 0);
+    return ctx.getImageData(0, 0, size, size).data;
+  } finally {
+    bitmap.close();
   }
-  const canvas = new OffscreenCanvas(TEXTURE_SIZE, TEXTURE_SIZE);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) throw new Error('2D canvas unavailable');
-  ctx.drawImage(bitmap, 0, 0);
-  bitmap.close();
-  return ctx.getImageData(0, 0, TEXTURE_SIZE, TEXTURE_SIZE).data;
 }
 
-export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, palette: Palette): THREE.Group {
+export function createTerrainMesh(terrain: Terrain, material: THREE.MeshStandardMaterial, lodScale: number): THREE.Group {
   const { resolution: n } = terrain.params;
   const { heights, cellSize, originX, originZ } = terrain;
   const count = n * n;
@@ -170,7 +174,7 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
         smoothstep(29, 38, slopeDeg + edge * 7),
         smoothstep(summitY - 10, summitY + 2, y + edge * 8) * 0.6,
       );
-      const sand = smoothstep(2.7, 1.5, y + edge * 0.8);
+      const sand = 1 - smoothstep(SEA_LEVEL + BEACH_GRASS_START - 0.55, SEA_LEVEL + BEACH_GRASS_START + 1.1, y + edge * 0.45);
       const forestFloor = smoothstep(FOREST_THRESHOLD - 0.1, FOREST_THRESHOLD + 0.06, forest(x, z) + edge * 0.05);
       let rem = 1 - rock;
       const wSand = sand * rem;
@@ -193,7 +197,6 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
     }
   }
 
-  const material = createTerrainMaterial(textures, palette);
   const group = new THREE.Group();
   group.name = 'terrain';
 
@@ -327,7 +330,7 @@ export function createTerrainMesh(terrain: Terrain, textures: TerrainTextures, p
         const mesh = new THREE.Mesh(chunkGeometry(cx, cz, level.step, depths[i]!, px, py, pz), material);
         mesh.receiveShadow = true;
         mesh.castShadow = level.step === 1;
-        lod.addLevel(mesh, level.distance, LOD_HYSTERESIS);
+        lod.addLevel(mesh, level.distance * lodScale, LOD_HYSTERESIS);
       });
       group.add(lod);
     }
@@ -346,7 +349,7 @@ function edgeRing(cells: number): number[] {
   return out;
 }
 
-function createTerrainMaterial(textures: TerrainTextures, palette: Palette): THREE.MeshStandardMaterial {
+export function createTerrainMaterial(textures: TerrainTextures, palette: Palette, detail: boolean) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   const ramps = TERRAIN_LAYERS.map((layer) => rampColors(palette.terrain[layer]));
   const uniforms = {
@@ -360,6 +363,9 @@ function createTerrainMaterial(textures: TerrainTextures, palette: Palette): THR
     uLumaStats: { value: textures.stats },
     uSeabedTint: { value: new THREE.Color(palette.terrain.seabed) },
     uSeaLevel: { value: SEA_LEVEL },
+    uRainWetness: { value: 0 },
+    uShoreTime: { value: 0 },
+    uShoreSwell: { value: 1 },
   };
 
   material.onBeforeCompile = (shader) => {
@@ -385,7 +391,7 @@ function createTerrainMaterial(textures: TerrainTextures, palette: Palette): THR
       );
 
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${TERRAIN_FRAGMENT_PARS}`)
+      .replace('#include <common>', `#include <common>\n${detail ? '#define TERRAIN_DETAIL 1\n' : ''}${TERRAIN_FRAGMENT_PARS}`)
       .replace('#include <map_fragment>', TERRAIN_FRAGMENT_MAIN)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = terrainRough;')
       .replace(
@@ -393,8 +399,17 @@ function createTerrainMaterial(textures: TerrainTextures, palette: Palette): THR
         'normal = normalize((viewMatrix * vec4(terrainN, 0.0)).xyz);',
       );
   };
-  material.customProgramCacheKey = () => 'nearshore-terrain';
-  return material;
+  material.customProgramCacheKey = () => `nearshore-terrain-${detail}`;
+  return {
+    material,
+    updateWeather(seconds: number, swell: number, rain: number, dt: number) {
+      uniforms.uShoreTime.value = seconds;
+      uniforms.uShoreSwell.value = swell;
+      const wetness = uniforms.uRainWetness.value;
+      const response = rain > wetness ? 1.3 : 0.14;
+      uniforms.uRainWetness.value += (rain - wetness) * (1 - Math.exp(-response * dt));
+    },
+  };
 }
 
 const TERRAIN_FRAGMENT_PARS = /* glsl */ `
@@ -409,6 +424,10 @@ uniform vec2 uLumaStats[5];
 ${RECOLOR_GLSL}
 uniform vec3 uSeabedTint;
 uniform float uSeaLevel;
+uniform float uRainWetness;
+uniform float uShoreTime;
+uniform float uShoreSwell;
+${COASTAL_SURFACE_GLSL}
 varying vec4 vSplat;
 varying vec3 vExtra;
 varying vec3 vTerrainPos;
@@ -425,11 +444,29 @@ vec2 terrainRotate(vec2 p) {
   return vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
 }
 
+// Short-range parallax from the native scan's height channel. Explicit
+// gradients keep the displaced lookup stable under camera motion.
+vec2 reliefUv(vec2 uv, vec2 dx, vec2 dy, vec3 eye, float layer, float amount) {
+  #ifdef TERRAIN_DETAIL
+    if (amount > 0.001) {
+      float height = textureGrad(uTerrainNormal, vec3(uv, layer), dx, dy).b;
+      return uv + eye.xy / max(abs(eye.z), 0.33) * (height - 0.5) * amount;
+    }
+  #endif
+  return uv;
+}
+
 // Top-down projection; textureGrad keeps mip selection valid inside branches.
 TerrainSample terrainPlanar(float layer, float tile, vec3 pos, vec3 dpx, vec3 dpy, vec3 N, float farMix) {
   vec2 uv = pos.xz / tile;
   vec2 gx = dpx.xz / tile;
   vec2 gy = dpy.xz / tile;
+  #ifdef TERRAIN_DETAIL
+    vec3 toEye = cameraPosition - pos;
+    float distanceToEye = length(toEye);
+    float relief = (layer > 3.5 ? 0.025 : 0.012) * (1.0 - smoothstep(2.0, 14.0, distanceToEye));
+    uv = reliefUv(uv, gx, gy, toEye.xzy / max(distanceToEye, 0.001), layer, relief);
+  #endif
   vec4 a = textureGrad(uTerrainAlbedo, vec3(uv, layer), gx, gy);
   vec4 n = textureGrad(uTerrainNormal, vec3(uv, layer), gx, gy);
   vec2 uv2 = terrainRotate(uv) * 0.29 + 0.37;
@@ -451,12 +488,24 @@ TerrainSample terrainTriplanar(float layer, float tile, vec3 pos, vec3 dpx, vec3
   vec3 p = pos / tile;
   vec3 gx = dpx / tile;
   vec3 gy = dpy / tile;
-  vec4 aX = textureGrad(uTerrainAlbedo, vec3(p.zy, layer), gx.zy, gy.zy);
-  vec4 aY = textureGrad(uTerrainAlbedo, vec3(p.xz, layer), gx.xz, gy.xz);
-  vec4 aZ = textureGrad(uTerrainAlbedo, vec3(p.xy, layer), gx.xy, gy.xy);
-  vec4 nX = textureGrad(uTerrainNormal, vec3(p.zy, layer), gx.zy, gy.zy);
-  vec4 nY = textureGrad(uTerrainNormal, vec3(p.xz, layer), gx.xz, gy.xz);
-  vec4 nZ = textureGrad(uTerrainNormal, vec3(p.xy, layer), gx.xy, gy.xy);
+  vec2 uvX = p.zy;
+  vec2 uvY = p.xz;
+  vec2 uvZ = p.xy;
+  #ifdef TERRAIN_DETAIL
+    vec3 toEye = cameraPosition - pos;
+    float distanceToEye = length(toEye);
+    vec3 eye = toEye / max(distanceToEye, 0.001);
+    float relief = 0.032 * (1.0 - smoothstep(3.0, 21.0, distanceToEye));
+    uvX = reliefUv(uvX, gx.zy, gy.zy, eye.zyx, layer, relief * smoothstep(0.1, 0.45, bw.x));
+    uvY = reliefUv(uvY, gx.xz, gy.xz, eye.xzy, layer, relief * smoothstep(0.1, 0.45, bw.y));
+    uvZ = reliefUv(uvZ, gx.xy, gy.xy, eye.xyz, layer, relief * smoothstep(0.1, 0.45, bw.z));
+  #endif
+  vec4 aX = textureGrad(uTerrainAlbedo, vec3(uvX, layer), gx.zy, gy.zy);
+  vec4 aY = textureGrad(uTerrainAlbedo, vec3(uvY, layer), gx.xz, gy.xz);
+  vec4 aZ = textureGrad(uTerrainAlbedo, vec3(uvZ, layer), gx.xy, gy.xy);
+  vec4 nX = textureGrad(uTerrainNormal, vec3(uvX, layer), gx.zy, gy.zy);
+  vec4 nY = textureGrad(uTerrainNormal, vec3(uvY, layer), gx.xz, gy.xz);
+  vec4 nZ = textureGrad(uTerrainNormal, vec3(uvZ, layer), gx.xy, gy.xy);
   vec2 tX = nX.xy * 2.0 - 1.0;
   vec2 tY = nY.xy * 2.0 - 1.0;
   vec2 tZ = nZ.xy * 2.0 - 1.0;
@@ -515,21 +564,46 @@ vec3 terrainN = vec3(0.0);
 float terrainRough = 0.0;
 for (int i = 0; i < 5; i++) {
   float b = sc[i] / max(total, 1e-4);
+  // Pure gradient map: the photo gives detail, the palette gives every color.
   terrainAlbedo += recolor(ts[i].albedo, uRampDark[i], uRampMid[i], uRampLight[i], uLumaStats[i]) * b;
   terrainN += ts[i].normal * b;
   terrainRough += uTerrainRoughness[i] * b;
 }
 terrainN = normalize(terrainN);
 
+#ifdef TERRAIN_DETAIL
+  // A second scale of the authored surface adds grain to close-up ground.
+  // Compute gradients before the distance branch to keep mip selection stable.
+  vec2 microDx = dFdx(tPos.xz) * 4.0;
+  vec2 microDy = dFdy(tPos.xz) * 4.0;
+  float closeDetail = (1.0 - smoothstep(3.0, 22.0, distance(cameraPosition, tPos))) * smoothstep(0.4, 0.8, gN.y);
+  if (closeDetail > 0.0) {
+    int dominant = 0;
+    for (int i = 1; i < 5; i++) if (sc[i] > sc[dominant]) dominant = i;
+    vec3 grain = textureGrad(uTerrainNormal, vec3(tPos.xz * 4.0, float(dominant)), microDx, microDy).rgb;
+    terrainN = normalize(terrainN + vec3(grain.x * 2.0 - 1.0, 0.0, grain.y * 2.0 - 1.0) * closeDetail * 0.22);
+    terrainRough = clamp(terrainRough + (grain.b - 0.5) * closeDetail * 0.14, 0.0, 1.0);
+  }
+#endif
+
 // Large-scale variation and cavity darkening so distant ground isn't uniform.
 terrainAlbedo *= 1.0 + variation * 0.12;
 terrainAlbedo *= 1.0 - 0.3 * max(cavity, 0.0) + 0.08 * max(-cavity, 0.0);
 
-// Wet sand at the waterline; tinted, darker seabed below it.
-float wet = smoothstep(uSeaLevel + 0.9, uSeaLevel + 0.05, tPos.y);
-terrainAlbedo *= mix(1.0, 0.62, wet);
-terrainRough = mix(terrainRough, 0.4, wet * 0.8);
-terrainAlbedo *= mix(vec3(1.0), uSeabedTint, smoothstep(uSeaLevel, uSeaLevel - 4.0, tPos.y));
+// Run-up darkens porous sand above the waterline. Dampness persists above the moving thin film.
+float runup = shoreRunup(tPos.xz, uShoreTime, uShoreSwell);
+float shoreMask = smoothstep(0.45, 0.9, gN.y);
+float wetFilm = (1.0 - smoothstep(0.03, 0.28, tPos.y - uSeaLevel - runup)) * shoreMask;
+float wetSand = (1.0 - smoothstep(0.18, 0.88 + variation * 0.2, tPos.y - uSeaLevel)) * shoreMask;
+float wet = max(wetFilm, wetSand * 0.55);
+float damp = uRainWetness * mix(0.28, 0.85, smoothstep(0.15, 0.9, gN.y));
+wet = max(wet, damp);
+terrainAlbedo *= mix(1.0, 0.69, wet);
+terrainRough = mix(terrainRough, 0.33, wet * 0.78);
+// Broaden highlights when micro-detail would otherwise shimmer below a pixel.
+vec3 filteredNormalWidth = fwidth(terrainN);
+terrainRough = sqrt(min(1.0, terrainRough * terrainRough + dot(filteredNormalWidth, filteredNormalWidth) * 0.25));
+terrainAlbedo = mix(terrainAlbedo, uSeabedTint * 0.6, (1.0 - smoothstep(uSeaLevel - 4.0, uSeaLevel, tPos.y)) * 0.52);
 
 diffuseColor.rgb *= terrainAlbedo;
 `;

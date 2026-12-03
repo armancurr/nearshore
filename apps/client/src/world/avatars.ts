@@ -71,43 +71,86 @@ export interface RiderPose {
   readonly foot: V3;
 }
 
-/**
- * The player on a vehicle, grey-box like the other players: capsule limbs
- * between the joints of a fixed pose, in the player's color.
- */
+/** Original, stylized coastal rider in lightweight work clothes. */
 export function createRider(palette: Palette, pose: RiderPose): THREE.Group {
   const root = new THREE.Group();
   root.name = 'rider';
-  const skin = new THREE.MeshStandardMaterial({ color: palette.avatars.bodies[0]!, roughness: 0.7 });
-  const visorMaterial = new THREE.MeshStandardMaterial({ color: palette.avatars.visor, roughness: 0.25, metalness: 0.3 });
-  const up = new THREE.Vector3(0, 1, 0);
-  const limb = (a: V3, b: V3, radius: number) => {
-    const from = new THREE.Vector3(...a);
-    const to = new THREE.Vector3(...b);
-    const length = from.distanceTo(to);
-    const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, Math.max(0.01, length), 4, 10), skin);
-    mesh.position.copy(from).add(to).multiplyScalar(0.5);
-    mesh.quaternion.setFromUnitVectors(up, to.sub(from).normalize());
-    mesh.castShadow = true;
-    root.add(mesh);
-  };
-  // The right side mirrors the left across the rider's middle.
-  const mid = pose.hip[0];
-  const mirror = (p: V3): V3 => [2 * mid - p[0], p[1], p[2]];
-  const chest: V3 = [mid, pose.shoulder[1] - 0.05, pose.shoulder[2]];
-  limb(pose.hip, chest, 0.17);
-  for (const side of [(p: V3) => p, mirror]) {
-    limb(side(pose.shoulder), side(pose.elbow), 0.06);
-    limb(side(pose.elbow), side(pose.hand), 0.055);
-    const hip: V3 = [mid + (side(pose.knee)[0] - mid) * 0.6, pose.hip[1], pose.hip[2]];
-    limb(hip, side(pose.knee), 0.085);
-    limb(side(pose.knee), side(pose.foot), 0.07);
+  const weaveSize = 32;
+  const pixels = new Uint8Array(weaveSize * weaveSize * 4);
+  for (let y = 0; y < weaveSize; y++) {
+    for (let x = 0; x < weaveSize; x++) {
+      const value = 224 + Math.round(16 * Math.cos(x * Math.PI / 2) * Math.cos(y * Math.PI / 2));
+      pixels.set([value, value, value, 255], (y * weaveSize + x) * 4);
+    }
   }
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), skin);
-  head.position.set(...pose.head);
-  head.castShadow = true;
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.1), visorMaterial);
-  visor.position.set(pose.head[0], pose.head[1] + 0.01, pose.head[2] - 0.1);
-  root.add(head, visor);
+  const weave = new THREE.DataTexture(pixels, weaveSize, weaveSize);
+  weave.wrapS = weave.wrapT = THREE.RepeatWrapping;
+  weave.repeat.set(9, 6);
+  weave.magFilter = THREE.LinearFilter;
+  weave.minFilter = THREE.LinearMipmapLinearFilter;
+  weave.generateMipmaps = true;
+  weave.needsUpdate = true;
+  const cloth = (color: string, woven = false) =>
+    new THREE.MeshStandardMaterial({ color, roughness: 0.87, map: woven ? weave : null });
+  const skin = cloth(palette.rider.skin);
+  const hair = cloth(palette.rider.hair);
+  const shirt = cloth(palette.rider.shirt, true);
+  const shorts = cloth(palette.rider.shorts, true);
+  const scarf = cloth(palette.rider.scarf, true);
+  const sandals = cloth(palette.rider.sandals);
+  const up = new THREE.Vector3(0, 1, 0);
+  const sphere = new THREE.SphereGeometry(1, 16, 12);
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, position: V3) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(...position);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+    return mesh;
+  };
+  const ellipse = (position: V3, scale: V3, material: THREE.Material) => {
+    add(sphere, material, position).scale.set(...scale);
+  };
+  const limb = (a: V3, b: V3, width: number, material: THREE.Material, depth = 1) => {
+    const axis = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const length = axis.length();
+    const mesh = add(
+      new THREE.CapsuleGeometry(width, Math.max(0.01, length - width), 5, 12),
+      material,
+      [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2],
+    );
+    mesh.quaternion.setFromUnitVectors(up, axis.normalize());
+    mesh.scale.z = depth;
+  };
+
+  const mid = pose.hip[0];
+  const chest: V3 = [mid, pose.shoulder[1] - 0.04, pose.shoulder[2]];
+  const neck: V3 = [mid, pose.head[1] - 0.14, pose.head[2] + 0.015];
+  limb(pose.hip, chest, 0.193, shirt, 0.63);
+  ellipse(pose.hip, [0.177, 0.105, 0.115], shorts);
+  limb(chest, neck, 0.067, scarf);
+  for (const sign of [1, -1]) {
+    const side = (p: V3): V3 => [mid + (p[0] - mid) * sign, p[1], p[2]];
+    const upper = side(pose.shoulder);
+    const elbow = side(pose.elbow);
+    const sleeve: V3 = [(upper[0] + elbow[0]) / 2, (upper[1] + elbow[1]) / 2, (upper[2] + elbow[2]) / 2];
+    limb(upper, sleeve, 0.072, shirt);
+    limb(sleeve, elbow, 0.057, skin);
+    limb(elbow, side(pose.hand), 0.048, skin);
+    ellipse(side(pose.hand), [0.049, 0.042, 0.055], skin);
+    const hip: V3 = [mid + (pose.knee[0] - mid) * sign * 0.65, pose.hip[1], pose.hip[2]];
+    limb(hip, side(pose.knee), 0.082, shorts);
+    limb(side(pose.knee), side(pose.foot), 0.061, skin);
+    const foot = side(pose.foot);
+    ellipse([foot[0], foot[1] - 0.024, foot[2] - 0.035], [0.071, 0.043, 0.134], sandals);
+  }
+  const [x, y, z] = pose.head;
+  ellipse(pose.head, [0.119, 0.148, 0.115], skin);
+  ellipse([x, y + 0.071, z + 0.024], [0.127, 0.094, 0.113], hair);
+  ellipse([x, y - 0.01, z - 0.108], [0.023, 0.03, 0.032], skin);
+  for (const sign of [1, -1]) {
+    ellipse([x + sign * 0.116, y - 0.005, z + 0.014], [0.018, 0.035, 0.026], skin);
+    ellipse([x + sign * 0.041, y + 0.021, z - 0.102], [0.013, 0.006, 0.01], hair);
+  }
   return root;
 }

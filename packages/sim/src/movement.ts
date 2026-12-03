@@ -21,8 +21,13 @@ export const PLAYER_MOVEMENT = {
   stepHeight: 0.45,
   /** Feet deeper than this below the surface means swimming. */
   swimDepth: 1.2,
+  /** A swimmer keeps swimming until the shoreline lifts them above this depth. */
+  swimExitDepth: 0.98,
   /** Where the feet float while swimming, relative to the surface. */
   floatDepth: 1.35,
+  /** Water damps lateral motion and keeps the float-height spring from bouncing. */
+  swimResponse: 3.8,
+  buoyancyResponse: 5.0,
 } as const;
 
 export interface MoveInput {

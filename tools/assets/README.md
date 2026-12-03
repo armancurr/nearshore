@@ -71,3 +71,7 @@ Writes `apps/client/public/assets/marina/marina.glb` from Poly Haven's `modular_
 - `fishing_boat`: scaled to 6.2 m, bow toward −z, origin on the waterline (`BOAT_WATERLINE`). Hull size and draft are in `MARINA_BOAT`.
 - `jet_ski`: scaled to 3.2 m, simplified to 9k triangles, bow toward −z, origin on the waterline (`floor` in `VEHICLES`). Hull size is `JET_SKI_HULL`.
 - `dirt_bike`: scaled to 2.1 m, front toward −z, tires on y = 0. Its size and wheelbase are in `BIKE` (`packages/sim/src/bike.ts`). The build prints where each vehicle's highest point is (the handlebars, toward −z) to check the turn.
+
+Rebuild the native 2048² Ultra terrain set with `pnpm --filter @nearshore/tools-assets terrain:ultra`. The builder uses the higher-resolution originals for the same CC0 sources. The standard terrain command still emits 1024² maps.
+
+Rebuild the Ultra rock and driftwood pack with `pnpm --filter @nearshore/tools-assets rocks:ultra`. It uses native 2K scans, larger mesh budgets, and the same model IDs as the standard pack.

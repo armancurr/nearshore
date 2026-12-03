@@ -35,7 +35,7 @@ Phases from [docs/game-plan.md §10](docs/game-plan.md#10-build-plan-fast-phased
 
 ## Phase 2 — Scavenge
 
-- [x] Interact (E), pickups, slot-based inventory, HUD: 6-slot hotbar (big items take 2), pick up with E, drop with G, 1–6 / wheel / D-pad to select; rules in `sim/inventory.ts` + `sim/pickups.ts` (aim targeting, drop position, deterministic loose items along trails); items are content definitions with Poly Haven prop scans (`props.glb`, `tools/assets/build-props.ts`) or procedural props, gradient-mapped per item; held item drawn in its own pass (`client/player/viewmodel.ts`); hotbar icons rendered from the models
+- [x] Interact (E), pickups, slot-based inventory, HUD: 5-slot hotbar (big items take 2), pick up with E, drop with G, 1–5 / wheel / D-pad to select; rules in `sim/inventory.ts` + `sim/pickups.ts` (aim targeting, drop position, deterministic loose items along trails); items are content definitions with Poly Haven prop scans (`props.glb`, `tools/assets/build-props.ts`) or procedural props, gradient-mapped per item; held item drawn in its own pass (`client/player/viewmodel.ts`); hotbar icons rendered from the models
 - [x] Crates and wrecks with random loot tables (content definitions) — done in Phase 8
 - [ ] Readable guide notes — moved to Phase 8; inspect shows what each repair needs meanwhile
 
@@ -120,3 +120,27 @@ Focus: performance, realism, looks. Switched off for now in `WORLD_FEATURES` (no
 - [ ] Knockout, looting, sabotage
 - [ ] Results pipeline: Queue → consumer → Supabase
 - [ ] Bot clients + load test + chaos test (forced DO restart mid-match)
+
+## Engineering and rendering audit
+
+Local play now uses one browser origin for the client, health and dev match sockets. Graphics presets tune Retina resolution, shadows, terrain filtering and grass density. F3 reports frame percentiles, CPU/GPU timings and renderer counters. See [the engineering audit](docs/engineering-audit.md) for the runtime map, asset assessment and SHA-256 source snapshot workflow.
+
+The Ultra pass adds 2K terrain scans, reflected shoreline water, finer grass blades and sharper model textures. Shared character movement adds wading drag, damped buoyancy, and controlled exits onto beaches.
+
+The coast and atmosphere pass adds shared wave run-up, wet-sand response, shoreline debris and scrub, a higher-detail Ultra rocks and driftwood pack, wind-driven leaf and cloud variation, sun and moon shafts, and extended clear-weather draw distance.
+
+The next coastal pass adds smaller, grouped beach wash, one shared animated waterline for swimming fog and shading, bounded footprints and wakes, dune grass tufts, close-range rock and gravel relief, species-specific leaf palettes, and steadier distant shadows. Motorboats return with railings, fenders and a clothed coastal rider.
+
+The in-game clock and weather sit in the upper right and the five-slot hotbar stays centered at the bottom. A small ambient bird flock appears in fair daylight. Water filters distant waves and reflections to reduce shimmer while moving, while grass keeps its density and skips tiles outside the camera view.
+
+The settings gear (bottom right of the title and pause screens, or F2) offers three presets. High keeps the Ultra look, Medium uses lighter rendering, and Low drops dynamic shadows and cuts terrain, grass and water workload. The browser remembers the choice, and the panel explains when applying it restarts the current run.
+
+High uses earlier distant LODs and a shorter view and shadow range. Each camera receives its own visible vegetation, and the ocean pass stops when the water leaves the view. The renderer explicitly outputs sRGB.
+
+Production solo loads can reuse generated terrain and trail data from IndexedDB. The cache retains two seeded worlds, automatically invalidates changed generator code, and falls back to generation if browser storage is unavailable.
+
+Merged into the title-screen branch (2026-12-03), keeping the rendering and performance work but the original palette: sky, light, fog, terrain, plants, grass and sea colors are the swatch-derived ones again (the Ultra pass's daylight greens and sands are gone), the new oak/ash/aspen leaf ramps and per-leaf tints are plum/wine variations, and recoloring is a pure gradient map again (no share of the photo's own color on terrain, foliage or scans). The Ultra water tuning (reflection tint, fog, clarity) stays. The opening is the aerial title orbit above; the coast photo, centered card and Play button are gone, the settings dialog stays.
+
+Grass tiles entirely over water or bare ground are skipped before GPU submission using the same atlas density as the blade shader. Visible grass retains its existing placement and detail at every preset.
+
+The loading screen starts from a small entry chunk. Scene code and Three.js load as separate, cacheable chunks. Local dev benchmark views hold the camera and weather steady for same-seed preset comparisons.

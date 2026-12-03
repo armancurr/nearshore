@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/style.css" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/icon-512.png" />
     <title>Nearshore</title>
@@ -18,8 +19,10 @@
     <div id="hud" data-title>
       <div class="hud-clock" aria-live="off">
         <span id="clock-time">30:00</span>
-        <span id="clock-phase" data-phase="day">Day</span>
-        <span id="clock-weather" data-weather="clear">Clear</span>
+        <span class="clock-conditions">
+          <span id="clock-phase" data-phase="day">Day</span>
+          <span id="clock-weather" data-weather="clear">Clear</span>
+        </span>
         <span id="clock-scale" hidden></span>
       </div>
       <div id="net" class="hud-net" hidden aria-live="polite"></div>
@@ -64,10 +67,64 @@
     <div id="overlay" class="overlay" data-state="loading">
       <header class="title">
         <h1>Nearshore</h1>
-        <p id="overlay-action" class="title-action">Loading…</p>
+        <p id="overlay-action" class="title-action" role="status">Loading…</p>
       </header>
       <p class="title-status"><span id="server-status">Connecting…</span><span id="players" hidden></span></p>
     </div>
+
+    <button id="graphics-toggle" type="button" hidden aria-label="Settings" aria-haspopup="dialog" aria-controls="graphics-settings" title="Settings (F2)">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10 3h4l.6 2.4 1.6.9 2.4-.7 2 3.4-1.8 1.7v1.9l1.8 1.7-2 3.4-2.4-.7-1.6.9-.6 2.4h-4l-.6-2.4-1.6-.9-2.4.7-2-3.4 1.8-1.7v-1.9L3.4 9l2-3.4 2.4.7 1.6-.9L10 3Z"/>
+        <circle cx="12" cy="11.5" r="3"/>
+      </svg>
+    </button>
+    <dialog id="graphics-settings" aria-labelledby="settings-title">
+      <header class="settings-header">
+        <h2 id="settings-title">Settings</h2>
+        <button id="graphics-close" type="button" aria-label="Close settings">×</button>
+      </header>
+      <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button id="graphics-tab" type="button" role="tab" aria-selected="true" aria-controls="graphics-form">Graphics</button>
+        <button id="controls-tab" type="button" role="tab" aria-selected="false" aria-controls="controls-panel" tabindex="-1">Controls</button>
+      </div>
+      <form id="graphics-form" role="tabpanel" aria-labelledby="graphics-tab">
+        <div class="graphics-options" role="group" aria-label="Graphics quality">
+          <label><input type="radio" name="quality" value="low" /><span><strong>Low</strong><small>Basic lighting, lighter scenery</small></span></label>
+          <label><input type="radio" name="quality" value="medium" /><span><strong>Medium</strong><small>Sharper scenery, dynamic shadows</small></span></label>
+          <label><input type="radio" name="quality" value="high" /><span><strong>High</strong><small>Full detail, live reflections</small></span></label>
+        </div>
+        <div class="graphics-actions">
+          <p id="graphics-reload" aria-live="polite">Applying reloads the scene.</p>
+          <button id="graphics-apply" type="submit">Apply</button>
+        </div>
+      </form>
+      <section id="controls-panel" role="tabpanel" aria-labelledby="controls-tab" hidden>
+        <div class="controls-grid">
+          <section>
+            <h3>Movement</h3>
+            <dl class="control-bindings">
+              <div><dt>Move</dt><dd><kbd>WASD</kbd> / Left stick</dd></div>
+              <div><dt>Look</dt><dd><kbd>Mouse</kbd> / Right stick</dd></div>
+              <div><dt>Sprint</dt><dd><kbd>Shift</kbd> / L3 or LB</dd></div>
+              <div><dt>Jump</dt><dd><kbd>Space</kbd> / A</dd></div>
+              <div><dt>Map</dt><dd><kbd>M</kbd> / D-pad up</dd></div>
+              <div><dt>Pause</dt><dd><kbd>Esc</kbd> / Start</dd></div>
+            </dl>
+          </section>
+          <section>
+            <h3>Interaction</h3>
+            <dl class="control-bindings">
+              <div><dt>Interact</dt><dd><kbd>E</kbd> / X</dd></div>
+              <div><dt>Repair</dt><dd>Hold <kbd>E</kbd> / X</dd></div>
+              <div><dt>Drop</dt><dd><kbd>G</kbd> / D-pad down</dd></div>
+              <div><dt>Slots</dt><dd><kbd>1–5</kbd> / Wheel / D-pad</dd></div>
+              <div><dt>Faults</dt><dd><kbd>Tab</kbd> / Select</dd></div>
+              <div><dt>Settings</dt><dd><kbd>F2</kbd></dd></div>
+            </dl>
+          </section>
+        </div>
+      </section>
+    </dialog>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

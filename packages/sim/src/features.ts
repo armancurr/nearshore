@@ -37,7 +37,7 @@ export const WORLD_FEATURES: WorldFeatures = {
   nearshore: false,
   buildings: false,
   rockShelters: false,
-  motorboats: false,
+  motorboats: true,
   jetSkis: true,
   bikes: false,
 };

@@ -76,8 +76,8 @@ export function planShore(archipelago: Pick<Archipelago, 'islands' | 'seed'>, av
   };
 
   /** Lays a log along `along` if the ground under its whole length is dry and level enough; false if not. */
-  const log = (rng: ReturnType<typeof createRng>, terrain: Terrain, x: number, z: number, along: number): boolean => {
-    const length = 3 + rng.next() * 2.2;
+  const log = (rng: ReturnType<typeof createRng>, terrain: Terrain, x: number, z: number, along: number, short = false): boolean => {
+    const length = short ? 0.9 + rng.next() * 1.4 : 3 + rng.next() * 2.2;
     const rotY = along + (rng.next() - 0.5) * 0.9;
     // The scan's long axis is its local x; rotated about y that points along (cos, −sin).
     const ex = Math.cos(rotY) * (length / 2);
@@ -89,7 +89,7 @@ export function planShore(archipelago: Pick<Archipelago, 'islands' | 'seed'>, av
     pieces.push({
       model: DRIFTWOOD,
       x,
-      y: low - 0.12,
+      y: low - Math.min(0.12, length * 0.04),
       z,
       rotY,
       tilt: (rng.next() - 0.5) * 0.08,
@@ -138,8 +138,9 @@ export function planShore(archipelago: Pick<Archipelago, 'islands' | 'seed'>, av
         const dz = Math.sin(a);
         const r = waterline(terrain, cx, cz, dx, dz, radius * 0.25, radius * 1.8);
         if (r === null) continue;
-        const x = cx + dx * (r + 1.2 + rng.next() * 1.5);
-        const z = cz + dz * (r + 1.2 + rng.next() * 1.5);
+        const inland = r + 1.2 + rng.next() * 1.5;
+        const x = cx + dx * inland;
+        const z = cz + dz * inland;
         if (terrain.heightAt(x, z) < SEA_LEVEL + 0.25) continue;
         if (!clear(x, z, 3) || terrain.trailDistanceAt(x, z) < 3 || slopeAt(terrain, x, z) > 0.3) continue;
         if (log(rng, terrain, x, z, Math.atan2(dx, dz) + Math.PI / 2)) logs++;
@@ -157,13 +158,45 @@ export function planShore(archipelago: Pick<Archipelago, 'islands' | 'seed'>, av
       let r = terrain.params.radius * 1.6;
       while (r > 0 && terrain.heightAt(ix + dx * r, iz + dz * r) < SEA_LEVEL + 0.3) r -= 1;
       if (r <= 0) continue;
-      const x = ix + dx * (r - 0.5 - rng.next() * 3);
-      const z = iz + dz * (r - 0.5 - rng.next() * 3);
+      const inland = r - 0.5 - rng.next() * 3;
+      const x = ix + dx * inland;
+      const z = iz + dz * inland;
       const h = terrain.heightAt(x, z);
       if (h < SEA_LEVEL + 0.25 || h > SEA_LEVEL + 1.6 || slopeAt(terrain, x, z) > 0.22) continue;
       if (!clear(x, z, 3) || terrain.trailDistanceAt(x, z) < 3) continue;
       if (pieces.some((p) => p.look === 'driftwood' && Math.hypot(p.x - x, p.z - z) < 40)) continue;
       if (log(rng, terrain, x, z, a + Math.PI / 2)) logs++;
+    }
+
+    // Mixed wrack deposits near the high-water mark, in irregular patches.
+    // A separate stream keeps this dressing independent of lagoon placement.
+    const beachRng = createRng(deriveSeed(archipelago.seed, 9610 + island.index));
+    for (let attempt = 0; attempt < 64; attempt++) {
+      const a = beachRng.next() * Math.PI * 2;
+      const dx = Math.cos(a);
+      const dz = Math.sin(a);
+      let r = terrain.params.radius * 1.6;
+      while (r > 0 && terrain.heightAt(ix + dx * r, iz + dz * r) < SEA_LEVEL + 0.42) r -= 1;
+      if (r <= 0) continue;
+      const x = ix + dx * r;
+      const z = iz + dz * r;
+      if (terrain.heightAt(x, z) > SEA_LEVEL + 1.2 || slopeAt(terrain, x, z) > 0.32) continue;
+      if (!clear(x, z, 2) || terrain.trailDistanceAt(x, z) < 2.5) continue;
+
+      const count = beachRng.int(3, 7);
+      for (let i = 0; i < count; i++) {
+        const along = (beachRng.next() - 0.5) * 5;
+        const across = (beachRng.next() - 0.5) * 1.4;
+        const px = x - dz * along + dx * across;
+        const pz = z + dx * along + dz * across;
+        const h = terrain.heightAt(px, pz);
+        if (h < SEA_LEVEL - 0.15 || h > SEA_LEVEL + 1.3 || !clear(px, pz, 0.6)) continue;
+        const size = 0.07 + beachRng.next() ** 2 * 0.32;
+        rock(beachRng, terrain, `${beachRng.pick(SMALL_ROCKS)}_pebble`, px, pz, size);
+      }
+      if (beachRng.next() < 0.19 && !pieces.some((p) => p.look === 'driftwood' && Math.hypot(p.x - x, p.z - z) < 7)) {
+        log(beachRng, terrain, x, z, a + Math.PI / 2, true);
+      }
     }
   }
   return { pieces, cylinders };

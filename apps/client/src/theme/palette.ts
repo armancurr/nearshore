@@ -83,6 +83,9 @@ export type LightingKeyName = 'dawn' | 'day' | 'dusk' | 'night' | 'collapse' | '
 /** Which ramp a nature-pack or rock-scan material is recolored with. */
 export type VegetationLook =
   | 'foliage'
+  | 'oak'
+  | 'ash'
+  | 'aspen'
   | 'blossom'
   | 'conifer'
   | 'undergrowth'
@@ -226,6 +229,18 @@ export interface Palette {
     bodies: string[];
     visor: string;
   };
+  rider: {
+    skin: string;
+    hair: string;
+    shirt: string;
+    shorts: string;
+    scarf: string;
+    sandals: string;
+  };
+  boatFittings: { rail: string; rubber: string; rope: string };
+  /** Per-leaf tint variation on tree foliage: cool and warm ends (near white: they multiply the ramp). */
+  foliageTints: readonly [string, string];
+  shoreBird: string;
   /** The map (M): sea by depth, land by height, trails, markers. */
   map: {
     deep: string;
@@ -378,10 +393,10 @@ export const palette: Palette = {
     shallow: sea.shoal,
     scatter: mix(sky.glow, flora.bone, 0.2),
     reflectionTint: sea.sheen,
-    reflectionTintStrength: 0.5,
-    fogAmount: 0.45,
+    reflectionTintStrength: 0.22,
+    fogAmount: 0.78,
     foam: flora.bone,
-    clarity: 0.2,
+    clarity: 0.17,
     underwater: mix(sea.ink, sky.abyss, 0.3),
     underwaterFar: 28,
   },
@@ -396,6 +411,10 @@ export const palette: Palette = {
   },
   vegetation: {
     foliage: { dark: flora.plum, mid: flora.wine, light: mix(flora.wine, flora.bone, 0.35) },
+    // Tree species: variations on the foliage ramp, darker (ash) and lighter (aspen).
+    oak: { dark: flora.plum, mid: flora.wine, light: mix(flora.wine, flora.bone, 0.35) },
+    ash: { dark: mix(flora.plum, flora.char, 0.25), mid: mix(flora.wine, flora.plum, 0.35), light: mix(flora.wine, flora.bone, 0.25) },
+    aspen: { dark: mix(flora.plum, flora.wine, 0.4), mid: mix(flora.wine, flora.bone, 0.15), light: mix(flora.wine, flora.bone, 0.5) },
     blossom: { dark: flora.plum, mid: flora.wine, light: flora.bone },
     conifer: { dark: flora.char, mid: flora.plum, light: flora.wine },
     undergrowth: { dark: flora.plum, mid: flora.wine, light: mix(flora.wine, flora.bone, 0.3) },
@@ -489,6 +508,17 @@ export const palette: Palette = {
     ],
     visor: flora.char,
   },
+  rider: {
+    skin: '#a06947',
+    hair: '#2b211a',
+    shirt: '#c9af78',
+    shorts: '#565d42',
+    scarf: '#8b4d3a',
+    sandals: '#4f3b2c',
+  },
+  boatFittings: { rail: '#8b938d', rubber: '#333633', rope: '#a28d60' },
+  foliageTints: [mix(flora.bone, sky.glow, 0.3), mix(flora.bone, flora.wine, 0.15)],
+  shoreBird: '#34353c',
   map: {
     deep: mix(sea.ink, sky.abyss, 0.4),
     shallow: mix(sea.shoal, sea.ink, 0.35),

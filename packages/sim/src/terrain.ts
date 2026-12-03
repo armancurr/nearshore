@@ -159,6 +159,9 @@ export interface Terrain {
   trailDistanceAt(x: number, z: number): number;
 }
 
+/** Generated data that can be structured-cloned without the sampling closures. */
+export type TerrainSnapshot = Pick<Terrain, 'heights' | 'trailDistance' | 'trails' | 'sites'>;
+
 /** Bilinear sampler over a row-major grid. */
 export function createGridSampler(
   values: Float32Array,
@@ -298,8 +301,20 @@ export function generateIsland(
     ...(canopy ? { canopy: move(canopy) } : {}),
   };
 
-  const originX = origin + cx;
-  const originZ = origin + cz;
+  return restoreTerrain(seed, params, center, { heights, trailDistance, trails, sites });
+}
+
+export function restoreTerrain(
+  seed: number,
+  params: IslandParams,
+  center: Terrain['center'],
+  snapshot: TerrainSnapshot,
+): Terrain {
+  const res = params.resolution;
+  const cellSize = params.size / (res - 1);
+  const originX = center.x - params.size / 2;
+  const originZ = center.z - params.size / 2;
+  const { heights, trailDistance } = snapshot;
   const heightAt = createGridSampler(heights, res, cellSize, originX, originZ);
   const trailDistanceAt = createGridSampler(trailDistance, res, cellSize, originX, originZ);
 
@@ -315,16 +330,13 @@ export function generateIsland(
     (Math.acos(clamp(normalAt(x, z).y, -1, 1)) * 180) / Math.PI;
 
   return {
+    ...snapshot,
     seed,
     params,
-    heights,
     cellSize,
     originX,
     originZ,
-    center: { x: cx, z: cz },
-    trails,
-    sites,
-    trailDistance,
+    center: { x: center.x, z: center.z },
     heightAt,
     normalAt,
     slopeAt,
