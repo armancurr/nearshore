@@ -220,7 +220,6 @@ export function buildSilo(layout: StationLayout, palette: Palette, props: ItemMo
   const kit = createSiteKit(layout, palette, props, 'cliffside-silo');
   const { box, cylinder, strut, add } = kit;
   const { shaft: S, rocket: R, hut: H, generator: Gen, fuelStand: F } = SILO;
-  const s = palette.station;
 
   // The collar: an outer wall, the top ring with a hazard band, the shaft's dark inside.
   add(new THREE.CylinderGeometry(S.rim, S.rim + 0.15, S.rimHeight, 48, 1, true), 'concrete', S.x, S.rimHeight / 2, S.z);

@@ -1,17 +1,18 @@
 import * as THREE from 'three';
+import { assetUrl } from '../render/asset-url.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { Marina } from '@nearshore/sim';
 import { tameGltfMaterials } from './gltf-materials.ts';
 
 /** Pier sections and the vehicles: the old motorboat, the jet ski, the dirt bike (tools/assets/build-marina.ts). */
-export const MARINA_URL = `${import.meta.env.BASE_URL}assets/marina/marina.glb`;
+export const MARINA_URL = assetUrl('marina/marina.glb');
 
 export type MarinaModels = Map<string, THREE.Object3D>;
 
-export async function loadMarinaModels(url: string = MARINA_URL): Promise<MarinaModels> {
+export async function loadMarinaModels(anisotropy: number, url: string = MARINA_URL): Promise<MarinaModels> {
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
-  tameGltfMaterials(gltf.scene);
+  tameGltfMaterials(gltf.scene, anisotropy);
   const models: MarinaModels = new Map();
   for (const root of [...gltf.scene.children]) {
     root.traverse((o) => {

@@ -10,7 +10,14 @@ body {
   overflow: hidden;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: var(--ui-text);
+  background: var(--ui-backdrop);
   user-select: none;
+  color-scheme: dark;
+}
+
+:root {
+  --hud-top: max(14px, env(safe-area-inset-top));
+  --hud-left: max(14px, env(safe-area-inset-left));
 }
 
 #scene {
@@ -25,33 +32,47 @@ body {
   position: fixed;
   inset: 0;
   pointer-events: none;
+  --hud-right: max(14px, env(safe-area-inset-right));
+}
+
+#hud[data-benchmark] > :not(.hud-debug) {
+  display: none;
 }
 
 .hud-clock {
   position: absolute;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: var(--hud-top);
+  right: var(--hud-right);
   display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 6px 14px;
+  align-items: center;
+  gap: 9px;
+  height: 38px;
+  padding: 0 10px;
   border-radius: 8px;
+  border: 1px solid var(--ui-slotBorder);
   background: var(--ui-panel);
 }
 
 #clock-time {
   font-family: ui-monospace, monospace;
-  font-size: 22px;
+  font-size: 19px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
+.clock-conditions {
+  display: grid;
+  gap: 2px;
+  line-height: 1;
+  padding-left: 9px;
+  border-left: 1px solid var(--ui-slotBorder);
+  white-space: nowrap;
+}
+
 #clock-phase {
-  font-size: 12px;
-  letter-spacing: 0.18em;
+  font-size: 10px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--ui-textMuted);
 }
 
 #clock-phase[data-phase='collapse'],
@@ -60,14 +81,8 @@ body {
 }
 
 #clock-weather {
-  font-size: 12px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  font-size: 10px;
   color: var(--ui-textMuted);
-}
-
-#clock-weather::before {
-  content: '· ';
 }
 
 #clock-weather[data-weather='storm'] {
@@ -89,6 +104,7 @@ body {
   margin: -2px 0 0 -2px;
   border-radius: 50%;
   background: var(--ui-crosshair);
+  box-shadow: 0 0 0 1px var(--ui-panel);
 }
 
 .hud-debug {
@@ -107,82 +123,329 @@ body {
   display: none !important;
 }
 
+/*
+ * Title, loading and pause screen: the name top left, one line of status
+ * under it, the server in the bottom-left corner. Over the slowly turning
+ * aerial view before the first start; dimmed over the game when paused.
+ */
 .overlay {
   position: fixed;
   inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--ui-overlay);
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
   cursor: pointer;
+  background: linear-gradient(160deg, var(--ui-overlay) 0%, transparent 45%);
+  animation: overlay-in 0.4s ease-out;
 }
 
 .overlay[data-state='loading'],
 .overlay[data-state='error'] {
   cursor: progress;
+  background: var(--ui-backdrop);
 }
 
-.overlay-card {
-  max-width: 560px;
-  display: grid;
-  gap: 16px;
-  text-align: center;
+.overlay[data-state='paused'] {
+  background: var(--ui-overlay);
 }
 
-.overlay-card h1 {
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.title h1 {
   margin: 0;
-  font-size: clamp(32px, 7vw, 64px);
-  letter-spacing: 0.3em;
+  font-size: 22px;
   font-weight: 800;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  line-height: 1;
 }
 
-.tagline {
-  margin: -8px 0 0;
+.title-action {
+  margin: 8px 0 0;
+  font-size: 13px;
   color: var(--ui-textMuted);
 }
 
-.overlay-action {
-  margin: 8px 0;
-  font-size: 18px;
-  font-weight: 600;
+.overlay[data-state='title'] .title-action,
+.overlay[data-state='paused'] .title-action {
+  color: var(--ui-text);
 }
 
-.overlay[data-state='error'] .overlay-action {
+.overlay[data-state='loading'] .title-action::after {
+  content: '';
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+  animation: ellipsis 1.2s steps(4) infinite;
+}
+
+@keyframes ellipsis {
+  0% {
+    content: '';
+  }
+  25% {
+    content: '.';
+  }
+  50% {
+    content: '..';
+  }
+  75% {
+    content: '...';
+  }
+}
+
+.overlay[data-state='error'] .title-action {
   color: var(--ui-error);
 }
 
-.controls,
-.hud-status {
+.title-status {
   margin: 0;
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: var(--ui-panel);
-  font-size: 13px;
-  display: grid;
-  gap: 4px;
-  text-align: left;
-}
-
-.controls div,
-.hud-status div {
   display: flex;
-  gap: 12px;
-}
-
-.controls dt,
-.hud-status dt {
-  width: 64px;
-  flex: none;
+  gap: 10px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--ui-textMuted);
 }
 
-.controls dd,
-.hud-status dd {
+.title-status > * + *::before {
+  content: '·';
+  margin-right: 10px;
+  color: var(--ui-textMuted);
+}
+
+.title-status [data-state]::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 7px 1px 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Online: only the dot is green. */
+.title-status [data-state='ok'] {
+  color: var(--ui-textMuted);
+}
+
+.title-status [data-state='ok']::before {
+  background: var(--ui-ok);
+}
+
+#hud[data-title] {
+  display: none;
+}
+
+/* Fades in when the camera lands from the title view. */
+#hud:not([data-title]) {
+  animation: overlay-in 0.5s ease-out;
+}
+
+#graphics-toggle,
+#graphics-settings {
+  --graphics-surface: color-mix(in srgb, Canvas 85%, var(--ui-overlay));
+  color: var(--ui-text);
+  background: var(--graphics-surface);
+  border: 1px solid var(--ui-slotBorder);
+}
+
+/* Settings gear: bottom right of the title and pause screens (F2 opens it in play too). */
+#graphics-toggle {
+  position: fixed;
+  right: 22px;
+  bottom: 18px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+#graphics-settings {
+  width: min(560px, calc(100% - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: clamp(16px, 4vw, 26px);
+  border-radius: 16px;
+  box-shadow: 0 12px 36px var(--ui-overlay);
+}
+
+#graphics-settings::backdrop {
+  background: color-mix(in srgb, var(--ui-overlay) 72%, transparent);
+}
+
+body:has(#overlay[hidden]) #graphics-toggle {
+  display: none;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#settings-title {
+  margin: 0;
+  font-size: 23px;
+}
+
+#graphics-close,
+.settings-tabs button {
+  color: var(--ui-textMuted);
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+#graphics-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  font-size: 24px;
+  line-height: 1;
+}
+
+#graphics-close:hover,
+.settings-tabs button:hover {
+  color: var(--ui-text);
+  background: var(--ui-slot);
+}
+
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 14px 0 18px;
+  border-bottom: 1px solid var(--ui-slotBorder);
+}
+
+.settings-tabs button {
+  padding: 9px 13px 10px;
+  border-bottom: 2px solid transparent;
+}
+
+.settings-tabs button[aria-selected='true'] {
+  color: var(--ui-text);
+  border-bottom-color: var(--ui-slotSelected);
+}
+
+.graphics-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.graphics-options label {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 9px;
+  min-height: 105px;
+  padding: 11px;
+  border: 1px solid var(--ui-slotBorder);
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.graphics-options label:has(:checked) {
+  border-color: var(--ui-slotSelected);
+  background: var(--ui-slot);
+}
+
+.graphics-options input {
+  margin: 0;
+  accent-color: var(--ui-text);
+}
+
+.graphics-options strong,
+.graphics-options small {
+  display: block;
+}
+
+.graphics-options small,
+#graphics-reload {
+  color: var(--ui-textMuted);
+  font-size: 12px;
+}
+
+.graphics-options small {
+  margin-top: 4px;
+  line-height: 1.35;
+}
+
+.graphics-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+#graphics-reload {
+  margin: 0;
+  flex: 1 1 140px;
+}
+
+#graphics-apply {
+  padding: 8px 17px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--graphics-surface);
+  background: var(--ui-text);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+#graphics-apply:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 16px;
+}
+
+.controls-grid h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.control-bindings {
   margin: 0;
 }
 
-.hud-status dd {
-  font-family: ui-monospace, monospace;
+.control-bindings div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--ui-slotBorder);
+  font-size: 12px;
+}
+
+.control-bindings dd {
+  margin: 0;
+  text-align: right;
+  color: var(--ui-textMuted);
+}
+
+.control-bindings kbd {
+  color: var(--ui-text);
 }
 
 [data-state='ok'] {
@@ -247,16 +510,15 @@ body {
   color: var(--ui-warn);
 }
 
-/* Hotbar: six slots; a two-slot item spans two cells. */
+/* Hotbar: a two-slot item spans two cells. */
 .hud-inventory {
   position: absolute;
   left: 50%;
-  bottom: 18px;
+  bottom: max(16px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   display: grid;
   justify-items: center;
   gap: 8px;
-  --slot: min(64px, calc((100vw - 32px - 5 * 6px) / 6));
 }
 
 .hud-held {
@@ -280,13 +542,19 @@ body {
 }
 
 .hud-hotbar {
+  --slots: 5;
+  --gap: 4px;
+  --slot: min(54px, calc((100vw - 44px - (var(--slots) - 1) * var(--gap)) / var(--slots)));
   margin: 0;
-  padding: 0;
+  padding: 4px;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(var(--slots, 6), var(--slot));
+  grid-template-columns: repeat(var(--slots), var(--slot));
   grid-auto-rows: var(--slot);
-  gap: 6px;
+  gap: var(--gap);
+  border: 1px solid var(--ui-slotBorder);
+  border-radius: 10px;
+  background: var(--ui-panel);
 }
 
 .hud-hotbar li {
@@ -294,14 +562,15 @@ body {
   grid-row: 1;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--ui-slot);
   border: 1px solid var(--ui-slotBorder);
   overflow: hidden;
 }
 
 .hud-hotbar li[data-selected] {
-  border: 2px solid var(--ui-slotSelected);
+  border-color: var(--ui-slotSelected);
+  box-shadow: inset 0 -2px var(--ui-slotSelected);
 }
 
 .hud-hotbar li img {
@@ -319,12 +588,16 @@ body {
   color: var(--ui-textMuted);
 }
 
+.hud-hotbar li[data-selected] kbd {
+  color: var(--ui-text);
+}
+
 /* Current objective, top left. */
 .hud-objective {
   position: absolute;
-  top: 16px;
-  left: 16px;
-  max-width: calc(50% - 110px);
+  top: var(--hud-top);
+  left: calc(var(--hud-left) + 48px);
+  max-width: clamp(80px, calc(100vw - 245px), 460px);
   padding: 6px 12px;
   border-radius: 8px;
   background: var(--ui-panel);
@@ -334,8 +607,8 @@ body {
 /* Inspect panel: the escape's faults and what each repair needs. */
 .hud-faults {
   position: absolute;
-  top: 64px;
-  right: 16px;
+  top: calc(var(--hud-top) + 72px);
+  right: var(--hud-right);
   width: min(360px, calc(100vw - 32px));
   max-height: calc(100vh - 200px);
   overflow: auto;
@@ -588,9 +861,8 @@ body {
 /* Connection status, under the clock. */
 .hud-net {
   position: absolute;
-  top: 60px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(var(--hud-top) + 44px);
+  right: var(--hud-right);
   padding: 3px 10px;
   border-radius: 6px;
   background: var(--ui-panel);

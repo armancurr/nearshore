@@ -19,7 +19,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Document, NodeIO, type Material, type Texture } from '@gltf-transform/core';
-import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
@@ -196,6 +196,7 @@ async function main(): Promise<void> {
   await MeshoptSimplifier.ready;
 
   const doc = new Document();
+  doc.createExtension(EXTTextureWebP).setRequired(true);
   const buffer = doc.createBuffer();
   const scene = doc.createScene('trees');
   doc.getRoot().setDefaultScene(scene);
