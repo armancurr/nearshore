@@ -102,6 +102,10 @@ Focus: performance, realism, looks. Switched off for now in `WORLD_FEATURES` (no
 - [x] Rendering fixes (2026-12-02): terrain LOD chunks switch back to full detail up close (the LOD hysteresis was 20 instead of a fraction, so a chunk once seen from afar stayed coarse: holes in the ground and grass hanging in the air), skirts on every level sized from the measured edge gap; grass sits on the drawn triangles instead of a bilinear blend; trees and boulders draw out to the fog line with their lightest LOD (the far blob canopy is gone), vegetation is frustum-culled; leaf cut-outs keep their body at distance (mip-scaled alpha test); the sea is mixed from the sky swatches (petrol slate, glacial teal) instead of a saturated blue
 - [x] Title screen (2026-12-03): the loading and start screen is just the name top left, one status line under it, and the server (and players in the match, online) bottom left; controls and build hashes are gone (hashes in the server status tooltip). Before the first click the camera circles the main island from 170 m up under a clear morning sky, the solo clock waits, and the HUD stays hidden; on start it flies down into the player's eyes in 1.6 s while the forecast and real time of day ease back in. Pause is the same screen, dimmed. No unstyled flash on load: the page stays hidden until main.ts has applied the palette
 
+## Players (2026-12-03)
+
+- [x] Realistic player bodies: Microsoft Rocketbox characters (MIT), one per seat, with Rocketbox idle, walk, jog and sprint clips. The clips are retargeted in Blender (`tools/assets/build-avatars.ts`) and blended by speed in step (`world/characters.ts`). Online players are these characters. Solo, player 2 walks and jogs the path by your spawn (`world/companion.ts`). V toggles an over-the-shoulder view of your own body
+
 ## Phase 10 — Wildlife
 
 - [ ] Species registry + behavior building blocks
@@ -112,7 +116,7 @@ Focus: performance, realism, looks. Switched off for now in `WORLD_FEATURES` (no
 
 - [x] Jet skis and dirt bikes (2026-12-02): every marina also moors a jet ski (across the pier from the old motorboat, or off the end), and every island parks a weathered dirt bike beside the beach trailhead nearest its pier (`sim/bike.ts` `parkBike`). The jet ski is a second `Hull` on the boat physics (`JET_SKI`: quicker, faster, tighter, shallower); the bike is its own kinematic controller (`stepBike`: bicycle steering that tightens when slow, hills slow it climbing and speed it down, slides along trunks and walls, stops at ground over 36° and water over 0.6 m, leaves the ground over crests, paddle-turns when stopped). One `createVehicles` drives them all on the client, with a grey-box rider on whatever you drive and a chase camera per kind
 - [ ] Boats need fuel; sea hazards
-- [ ] Rideable horses
+- [x] Rideable horses (2026-12-03): four draft horses on Ashpeak, one grazing beside each beach path a little way up from the beach and one on the summit plateau (`sim/horse.ts` `placeHorses`, seeded, on level ground off the path). E mounts (bareback), W canters and sprint gallops, A/D turn (tight at a walk, wide at a gallop), and E gets down on the left. A horse slides along trunks and wades the shallows. It stops short of anything steeper than a person can climb, so horses never open a way up the cliffs (`stepHorse`, unit-tested). The model is a CC-BY photo-textured draft horse re-rigged in Blender with four real legs and authored gaits: idle, walk, trot, canter and gallop (`tools/assets/build-horses.ts`). The client picks the gait from the pace, the rider is your own character sitting astride, and the chase camera follows. Solo only for now, like the other vehicles
 
 ## Phase 12 — Multiplayer (parked from Phase 4)
 

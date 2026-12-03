@@ -224,11 +224,6 @@ export interface Palette {
     starboard: string;
     strobe: string;
   };
-  /** Other players (grey-box capsules until the character art pass): a body color per seat, the visor. */
-  avatars: {
-    bodies: string[];
-    visor: string;
-  };
   rider: {
     skin: string;
     hair: string;
@@ -494,19 +489,6 @@ export const palette: Palette = {
     port: mix(flora.wine, flora.bone, 0.2),
     starboard: sky.glow,
     strobe: flora.bone,
-  },
-  avatars: {
-    bodies: [
-      sky.glow,
-      flora.wine,
-      land.mist,
-      sky.dusk,
-      land.clay,
-      mix(flora.wine, flora.bone, 0.5),
-      mix(sky.glow, flora.bone, 0.5),
-      flora.plum,
-    ],
-    visor: flora.char,
   },
   rider: {
     skin: '#a06947',

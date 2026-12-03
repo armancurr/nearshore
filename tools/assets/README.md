@@ -72,6 +72,35 @@ Writes `apps/client/public/assets/marina/marina.glb` from Poly Haven's `modular_
 - `jet_ski`: scaled to 3.2 m, simplified to 9k triangles, bow toward −z, origin on the waterline (`floor` in `VEHICLES`). Hull size is `JET_SKI_HULL`.
 - `dirt_bike`: scaled to 2.1 m, front toward −z, tires on y = 0. Its size and wheelbase are in `BIKE` (`packages/sim/src/bike.ts`). The build prints where each vehicle's highest point is (the handlebars, toward −z) to check the turn.
 
+## Player avatars
+
+```sh
+GITHUB_TOKEN=$(gh auth token) pnpm --filter @nearshore/tools-assets avatars
+```
+
+Writes `apps/client/public/assets/avatars/<Name>.glb`, one per entry in `AVATARS` (`build-avatars.ts`), from Microsoft Rocketbox (MIT). The FBX sources and clips download from GitHub into `.cache/rocketbox/`; `GITHUB_TOKEN` only avoids the API rate limit. Blender (`blender` on PATH, or `BLENDER`) runs `blender/avatars.py`:
+
+- Rebuilds the materials as plain PBR.
+- Bakes each clip in `CLIPS` onto the avatar's own bones through world-space constraints; the clips' rest pose isn't the avatars'.
+- Drops the travel across the ground, so the clips play in place.
+
+The client (`world/characters.ts`) needs each gait clip's capture speed (`GAITS`); change it with the clip. Character order is seat order (`CHARACTER_NAMES` in the client).
+
+## Horses
+
+```sh
+pnpm --filter @nearshore/tools-assets horses
+```
+
+Writes `apps/client/public/assets/horses/horse.glb` from the "Horse" by sevketkabatas (CC BY 4.0, Objaverse mirror of Sketchfab). The source rig has one bone for both forelegs and one for both hind legs, so `blender/horse.py` replaces it:
+
+- **Mesh:** freezes the standing rest pose, scales it to 1.65 m at the withers, puts the hooves on the ground and centres the origin between them. It faces +z after export.
+- **Rig:** fits a four-legged rig from measured landmarks (the `L` table, in source units).
+- **Skin:** weights each vertex by its distance to the nearest bones, scaled by each bone's flesh radius. Bone heat fails on this mesh.
+- **Gaits:** authors idle, walk, trot, canter and gallop as hoof paths solved by two-bone IK, with body bob and pitch, neck nod and tail, then bakes them to bone keys. Each gait's footfall order, duty factor and stride are in `GAITS`.
+
+The script prints each clip's ground speed. The client's `CLIP_SPEED` (`world/horses.ts`) must match it. Riding (speeds, turning, slopes) is `HORSE` in `packages/sim/src/horse.ts`.
+
 Rebuild the native 2048² Ultra terrain set with `pnpm --filter @nearshore/tools-assets terrain:ultra`. The builder uses the higher-resolution originals for the same CC0 sources. The standard terrain command still emits 1024² maps.
 
 Rebuild the Ultra rock and driftwood pack with `pnpm --filter @nearshore/tools-assets rocks:ultra`. It uses native 2K scans, larger mesh budgets, and the same model IDs as the standard pack.
