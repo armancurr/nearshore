@@ -11,7 +11,7 @@ import {
 } from './erosion.ts';
 import { carveTrails, DEFAULT_TRAILS, planTrails, type TrailNetwork, type TrailParams } from './trails.ts';
 import { createForestField, FOREST_THRESHOLD } from './scatter.ts';
-import { createMassif, type MassifParams } from './massif.ts';
+import { createMassif, type Massif, type MassifParams } from './massif.ts';
 
 /**
  * Island heightmap (§3: one template, varied per island by noise). Pure and
@@ -210,7 +210,9 @@ export function generateIsland(
   // 1. Shape on the coarse grid, then erosion.
   const shapeRes = params.shapeResolution;
   const shapeCell = size / (shapeRes - 1);
-  const shape = islandShape(seed, params, shapeRes, shapeCell, origin);
+  // A massif's mountain goes into the shape, so it erodes like any hill; its cliffs come after.
+  const massif = params.massif ? createMassif(deriveSeed(seed, 14), params.massif) : null;
+  const shape = islandShape(seed, params, shapeRes, shapeCell, origin, massif);
   const uneroded = shape.slice();
   erode(shape, shapeRes, deriveSeed(seed, 6), params.erosion);
   // Erosion shapes the hills; the beach and seabed keep their smooth shape,
@@ -257,8 +259,7 @@ export function generateIsland(
     }
   }
 
-  // 3b. The massif, after erosion so its cliffs stay sheer.
-  const massif = params.massif ? createMassif(deriveSeed(seed, 14), params.massif) : null;
+  // 3b. The massif's cliff bands, after erosion so they stay sheer.
   if (massif) massif.raise(heights, res, cellSize, origin);
 
   // 4. Level pads for escape sites, before the trails, so trails climb onto them.
@@ -281,7 +282,7 @@ export function generateIsland(
   const destinations = [cliff, canopy, lagoon?.shore].filter((d): d is { x: number; y: number; z: number } => d !== null && d !== undefined);
   const ground = createGridSampler(heights, res, cellSize, origin);
   const localTrails = massif
-    ? massif.planTrails(ground, summit, size, deriveSeed(seed, 8))
+    ? massif.planTrails(ground, summit, size, deriveSeed(seed, 8), params.trails)
     : planTrails(ground, size, deriveSeed(seed, 8), params.trails, destinations);
   const trailDistance = carveTrails(
     heights,
@@ -600,6 +601,7 @@ function islandShape(
   res: number,
   cellSize: number,
   origin: number,
+  massif: Massif | null,
 ): Float32Array {
   const { radius } = params;
   const beachShape = { ...BEACH, ...params.beach };
@@ -634,7 +636,8 @@ function islandShape(
       const landHeight =
         params.baseHeight +
         hills * params.hillHeight * inland +
-        params.peakHeight * peak * (0.75 + 0.25 * ridged * ridged);
+        params.peakHeight * peak * (0.75 + 0.25 * ridged * ridged) +
+        (massif ? massif.base(x, z) : 0);
       // The seabed shelves up to the waterline, then a wide sand beach rises
       // gently to its back edge, then the land climbs away from it.
       const beach = BEACH.top * smoothstep(BEACH.waterline, beachShape.back, rn);

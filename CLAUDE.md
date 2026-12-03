@@ -28,7 +28,7 @@ pnpm --filter @nearshore/tools-assets props                # rebuild props.glb (
 pnpm --filter @nearshore/tools-assets marina               # rebuild marina.glb (pier sections, the old motorboat, the jet ski, the dirt bike)
 ```
 
-**Islands:** only Ashpeak is in play (`ISLANDS` in `packages/sim/src/archipelago.ts`): a big island with a cliff-tiered massif (`sim/massif.ts`) climbed only by its three paths; Harrow Ridge, Glasswater and Gullcliff are in `PARKED_ISLANDS`.
+**Islands:** only Ashpeak is in play (`ISLANDS` in `packages/sim/src/archipelago.ts`): a big wooded island with an eroded escarpment massif (`sim/massif.ts`: two unbroken cliff bands, the Wall and the summit cliffs) climbed only by its three paths; Harrow Ridge, Glasswater and Gullcliff are in `PARKED_ISLANDS`.
 
 **World features:** escapes, the Nearshore ship, buildings, rock shelters and bikes are switched off in `WORLD_FEATURES` (`packages/sim/src/features.ts`) while the world is made faster and better looking; flip a flag to bring one back (`?escapes=all` forces escapes on for a play-test).
 

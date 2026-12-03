@@ -51,7 +51,7 @@ export const ASHPEAK: IslandSpec = {
     coastWarp: 0.18,
     hillHeight: 9,
     peakHeight: 0,
-    beach: { back: 0.87, landFull: 0.72 },
+    beach: { back: 0.87, landFull: 0.8 },
     summitPad: { radius: 16, blend: 12 },
     trails: { ...DEFAULT_TRAILS, trailheads: DEFAULT_MASSIF.paths, extraPeaks: 0 },
     massif: DEFAULT_MASSIF,

@@ -49,11 +49,8 @@ export interface TrailPoint {
 export interface Trail {
   /** Points about 1 m apart; the first point is the trail's start. */
   points: TrailPoint[];
-  /**
-   * main/trailhead start on a beach; peak and site trails branch off the
-   * network; a ring is a closed road joining other trails (a massif's Shelf).
-   */
-  kind: 'main' | 'trailhead' | 'peak' | 'site' | 'ring';
+  /** main/trailhead start on a beach; peak and site trails branch off the network. */
+  kind: 'main' | 'trailhead' | 'peak' | 'site';
 }
 
 export interface TrailNetwork {
@@ -149,6 +146,41 @@ export function planTrails(
     trailheads: trails.filter((t) => t.kind === 'main' || t.kind === 'trailhead').map((t) => t.points[0]!),
     summit: { x: s.x, y: summitH, z: s.z },
     peaks: peaks.map((i) => ({ ...world(i), y: h[i]! })),
+  };
+}
+
+export interface TrailRouter {
+  /**
+   * Least-cost walking route from the nearest of `from` to `to` (both
+   * snapped to the planning grid), as grid points from the reached source to
+   * `to`; null if there is none. Routes prefer trail already marked.
+   */
+  route(from: readonly { x: number; z: number }[], to: { x: number; z: number }): { x: number; z: number }[] | null;
+  /** Marks a laid trail, so later routes are drawn to share it. */
+  mark(points: readonly { x: number; z: number }[]): void;
+}
+
+/** The trail planner's grid search on its own, for networks laid out by hand (a massif's paths). */
+export function createTrailRouter(heightAt: HeightAt, size: number, p: TrailParams): TrailRouter {
+  const n = Math.floor(size / p.gridSpacing) + 1;
+  const origin = -size / 2;
+  const h = new Float32Array(n * n);
+  for (let iz = 0; iz < n; iz++) {
+    for (let ix = 0; ix < n; ix++) h[iz * n + ix] = heightAt(origin + ix * p.gridSpacing, origin + iz * p.gridSpacing);
+  }
+  const grid: Grid = { n, spacing: p.gridSpacing, origin, h };
+  const onNetwork = new Uint8Array(n * n);
+  const node = (q: { x: number; z: number }) =>
+    clamp(Math.round((q.z - origin) / p.gridSpacing), 1, n - 2) * n + clamp(Math.round((q.x - origin) / p.gridSpacing), 1, n - 2);
+  const world = (i: number) => ({ x: origin + (i % n) * p.gridSpacing, z: origin + Math.floor(i / n) * p.gridSpacing });
+  return {
+    route(from, to) {
+      const path = shortestPath(grid, [...new Set(from.map(node))], node(to), p, onNetwork);
+      return path ? path.map(world) : null;
+    },
+    mark(points) {
+      for (const q of points) onNetwork[node(q)] = 1;
+    },
   };
 }
 
@@ -396,7 +428,7 @@ function shortestPath(
 }
 
 /** Corner cutting that keeps both endpoints. */
-function chaikin(pts: { x: number; z: number }[], iterations: number): { x: number; z: number }[] {
+export function chaikin(pts: { x: number; z: number }[], iterations: number): { x: number; z: number }[] {
   let cur = pts;
   for (let k = 0; k < iterations && cur.length > 2; k++) {
     const next = [cur[0]!];
@@ -413,7 +445,7 @@ function chaikin(pts: { x: number; z: number }[], iterations: number): { x: numb
 }
 
 /** Evenly spaced points along a polyline. */
-function resample(pts: { x: number; z: number }[], step: number): { x: number; z: number }[] {
+export function resample(pts: { x: number; z: number }[], step: number): { x: number; z: number }[] {
   const out = [pts[0]!];
   let carry = 0;
   for (let i = 0; i < pts.length - 1; i++) {
