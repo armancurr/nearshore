@@ -105,6 +105,21 @@ describe('stepCharacter', () => {
     expect(blocked.z).toBeGreaterThanOrEqual(-2);
     expect(blocked.mode).toBe('swim');
   });
+
+  it("can't climb a cliff by jumping at it over and over", () => {
+    // A 72° face rising toward -z from z = -1.
+    const cliff = createCollisionWorld({
+      heightAt: (_x, z) => 10 + Math.max(0, -1 - z) * 3,
+      slopeAt: (_x, z) => (z < -1 ? 72 : 0),
+    }, 100, [], []);
+    let s = run(cliff, createCharacter(0, 10, 0), idle, 10);
+    for (let i = 0; i < 20; i++) {
+      s = stepCharacter(cliff, s, { ...forward, sprint: true, jump: true }, CHARACTER_STEP);
+      s = run(cliff, s, { ...forward, sprint: true }, 40);
+    }
+    expect(s.y).toBeLessThan(10.5);
+    expect(s.z).toBeGreaterThan(-1.5);
+  });
 });
 
 describe('pushOut', () => {

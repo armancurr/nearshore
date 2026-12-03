@@ -14,7 +14,7 @@ describe('marinas', () => {
     const world = createMatchWorld(generateArchipelago(seed), sets);
 
     test(`seed ${seed}: every island has a pier with its boat moored in deep water`, () => {
-      expect(world.marinas.map((m) => m.island)).toEqual([0, 1, 2, 3]);
+      expect(world.marinas.map((m) => m.island)).toEqual(world.archipelago.islands.map((i) => i.index));
       for (const { layout } of world.marinas) {
         const { berth } = layout;
         expect(shallowestUnder(world.archipelago, berth.x, berth.z, layout.dirX, layout.dirZ)).toBeGreaterThanOrEqual(MARINA.berthDepth);

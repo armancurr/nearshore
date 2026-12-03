@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { generateArchipelago } from './archipelago.ts';
+import { generateArchipelago, ISLANDS, PARKED_ISLANDS } from './archipelago.ts';
+
+/** Every island, parked ones too: these features need more than one island. */
+const EVERY_ISLAND = [...ISLANDS, ...PARKED_ISLANDS];
 import { NEARSHORE, nearshoreAt, nearshoreBay, nearshoreOrbit } from './nearshore.ts';
 
 describe('the Nearshore', () => {
-  const archipelago = generateArchipelago(3);
+  const archipelago = generateArchipelago(3, EVERY_ISLAND);
   const orbit = nearshoreOrbit(archipelago);
 
   it('is the same for the same seed', () => {
-    expect(nearshoreOrbit(generateArchipelago(3))).toEqual(orbit);
+    expect(nearshoreOrbit(generateArchipelago(3, EVERY_ISLAND))).toEqual(orbit);
     expect(nearshoreAt(orbit, 123_456)).toEqual(nearshoreAt(orbit, 123_456));
   });
 

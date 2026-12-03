@@ -49,8 +49,11 @@ export interface TrailPoint {
 export interface Trail {
   /** Points about 1 m apart; the first point is the trail's start. */
   points: TrailPoint[];
-  /** main/trailhead start on a beach; peak and site trails branch off the network. */
-  kind: 'main' | 'trailhead' | 'peak' | 'site';
+  /**
+   * main/trailhead start on a beach; peak and site trails branch off the
+   * network; a ring is a closed road joining other trails (a massif's Shelf).
+   */
+  kind: 'main' | 'trailhead' | 'peak' | 'site' | 'ring';
 }
 
 export interface TrailNetwork {
@@ -437,7 +440,7 @@ function resample(pts: { x: number; z: number }[], step: number): { x: number; z
  * bump (cutting through crests, filling dips). Both ends stay on the ground
  * (or on the trail they join), so the summit isn't dug out.
  */
-function profile(
+export function profile(
   pts: { x: number; z: number }[],
   heightAt: HeightAt,
   startPin: number | null,
@@ -477,6 +480,8 @@ export function carveTrails(
   trails: readonly Trail[],
   p: TrailParams,
   maxDistance: number,
+  /** Bank slope by position, where it isn't `p.bankSlope` everywhere (cliff ledges). */
+  bankSlopeAt?: (x: number, z: number) => number,
 ): Float32Array {
   const dist = new Float32Array(res * res).fill(maxDistance);
   const tread = new Float32Array(res * res);
@@ -519,7 +524,8 @@ export function carveTrails(
       heights[i] = t;
       continue;
     }
-    const reach = (d - inner) * p.bankSlope;
+    const bank = bankSlopeAt ? bankSlopeAt(origin + (i % res) * cellSize, origin + Math.floor(i / res) * cellSize) : p.bankSlope;
+    const reach = (d - inner) * bank;
     heights[i] = clamp(heights[i]!, t - reach, t + reach);
   }
   return dist;

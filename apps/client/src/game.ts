@@ -85,7 +85,7 @@ const CHASE_RECENTER_DELAY = 1.2;
  * Title screen: the camera circles the main island from above until the first
  * start. Distance and height from the island's middle (m), seconds per turn.
  */
-const TITLE_ORBIT = { radius: 350, height: 170, lookHeight: 10, period: 150 } as const;
+const TITLE_ORBIT = { radius: 640, height: 340, lookHeight: 70, period: 180 } as const;
 /** Then it flies down into the player's eyes over this many seconds. */
 const TITLE_DESCENT = 1.6;
 /** The title view is lit as at this match minute (morning sun), easing back to the real clock on the way down. */
