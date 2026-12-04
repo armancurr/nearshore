@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { generateArchipelago } from './archipelago.ts';
+import { generateArchipelago, ISLANDS, PARKED_ISLANDS } from './archipelago.ts';
+
+/** Every island, parked ones too: these features need more than one island. */
+const EVERY_ISLAND = [...ISLANDS, ...PARKED_ISLANDS];
 import { canopyStairs, CANOPY_BALLOON, SUNKEN_POD } from './escape-layouts.ts';
 import { planEscapes, siteLayout, type EscapeSiteRule, type SiteKind } from './escape-sites.ts';
 import { SEA_LEVEL } from './terrain.ts';
@@ -13,7 +16,7 @@ const RULES: EscapeSiteRule[] = [
 ];
 
 describe('escape placement', () => {
-  const archipelago = generateArchipelago(5);
+  const archipelago = generateArchipelago(5, EVERY_ISLAND);
 
   it('places a seeded subset, each in a free slot of its kind', () => {
     for (let seed = 1; seed <= 40; seed++) {
@@ -61,7 +64,7 @@ describe('escape placement', () => {
 
   it('lays out every kind on every island slot that fits it, with its spots', () => {
     for (const seed of [1, 2, 3, 5, 42]) {
-      const arch = generateArchipelago(seed);
+      const arch = generateArchipelago(seed, EVERY_ISLAND);
       for (const island of arch.islands) {
         for (const rule of RULES) {
           if (!island.terrain.sites[rule.site]) continue;
@@ -76,7 +79,7 @@ describe('escape placement', () => {
 
   it('runs the wreck boardwalk to dry land and keeps the lab stair on the clearing', () => {
     for (const seed of [1, 2, 3, 5, 42]) {
-      for (const island of generateArchipelago(seed).islands) {
+      for (const island of generateArchipelago(seed, EVERY_ISLAND).islands) {
         const { terrain } = island;
         if (terrain.sites.lagoon) {
           const layout = siteLayout({ escape: 'sunken_pod', kind: 'pod', island: island.index, slot: 'lagoon' }, terrain);
@@ -95,5 +98,5 @@ describe('escape placement', () => {
         }
       }
     }
-  });
+  }, 30_000);
 });

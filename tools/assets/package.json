@@ -11,7 +11,9 @@
     "props": "node build-props.ts",
     "trees": "node build-trees.ts",
     "plants": "node build-plants.ts",
-    "marina": "node build-marina.ts"
+    "marina": "node build-marina.ts",
+    "avatars": "node build-avatars.ts",
+    "horses": "node build-horses.ts"
   },
   "devDependencies": {
     "@dgreenheck/ez-tree": "1.1.0",

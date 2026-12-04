@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateArchipelago, ISLANDS, OPEN_SEA_DEPTH, restoreArchipelago, snapshotArchipelago } from './archipelago.ts';
+import { generateArchipelago, ISLANDS, OPEN_SEA_DEPTH, PARKED_ISLANDS, restoreArchipelago, snapshotArchipelago } from './archipelago.ts';
 import { SEA_LEVEL } from './terrain.ts';
 
 describe('archipelago', () => {
@@ -63,7 +63,22 @@ describe('archipelago', () => {
     expect(() => restoreArchipelago(a.seed, snapshot.slice(1))).toThrow('Invalid cached island count');
   });
 
+  it('keeps the parked islands clear of the ones in play', () => {
+    const every = generateArchipelago(11, [...ISLANDS, ...PARKED_ISLANDS]);
+    const t = every.islands.map((i) => i.terrain);
+    for (let i = 0; i < t.length; i++) {
+      for (let j = i + 1; j < t.length; j++) {
+        const A = t[i]!;
+        const B = t[j]!;
+        const overlapX = A.originX < B.originX + B.params.size && B.originX < A.originX + A.params.size;
+        const overlapZ = A.originZ < B.originZ + B.params.size && B.originZ < A.originZ + A.params.size;
+        expect(overlapX && overlapZ).toBe(false);
+      }
+    }
+  });
+
   it('cuts every escape slot: cliff pad high above the sea, lagoon under water, canopy clearing', () => {
+    const a = generateArchipelago(11, [...ISLANDS, ...PARKED_ISLANDS]);
     const cliffIsland = a.islands.find((i) => i.terrain.params.cliff)!;
     const cliff = cliffIsland.terrain.sites.cliff!;
     expect(cliff.y).toBeGreaterThan(14);

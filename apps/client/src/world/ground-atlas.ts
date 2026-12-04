@@ -23,7 +23,7 @@ export interface GroundAtlas {
 }
 
 /** Upper bound for grass roots, shared with the renderer's tile culling. */
-export const GRASS_CEILING = 85;
+export const GRASS_CEILING = 270;
 
 /**
  * GLSL: `groundSample(xz)` → vec2(height, grass density), bilinear; `groundMeshHeight(xz)` →
@@ -94,8 +94,8 @@ function grassDensity(
 ): number {
   if (cleared) return 0;
   const shore = smoothstep(SEA_LEVEL + BEACH_GRASS_START, SEA_LEVEL + BEACH_GRASS_START + 1.3, h);
-  const high = 1 - smoothstep(70, GRASS_CEILING, h);
-  const flat = 1 - smoothstep(23, 35, slopeDeg);
+  const high = 1 - smoothstep(GRASS_CEILING - 15, GRASS_CEILING, h);
+  const flat = 1 - smoothstep(40, 50, slopeDeg);
   const trail = smoothstep(1.7, 2.6, trailDistance);
   // Under the canopy the floor belongs to ferns and undergrowth.
   const open = 1 - smoothstep(0.38, 0.6, forest) * 0.85;

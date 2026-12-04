@@ -169,10 +169,12 @@ export function createTerrainMesh(terrain: Terrain, material: THREE.MeshStandard
       const slopeDeg = (Math.acos(1 / len) * 180) / Math.PI;
 
       const edge = fbm(edgeNoise, x / 14, z / 14, 3);
-      // Bare rock on the steepest flanks and in patches near the summit.
+      // Bare rock only where the ground is too steep to walk up (the cliffs, past
+      // PLAYER_MOVEMENT.maxSlopeDeg): every slope you can walk on is green, so the
+      // rock reads as the wall it is. A little shows through on the summit.
       const rock = Math.max(
-        smoothstep(29, 38, slopeDeg + edge * 7),
-        smoothstep(summitY - 10, summitY + 2, y + edge * 8) * 0.6,
+        smoothstep(43, 52, slopeDeg + edge * 6),
+        smoothstep(summitY - 6, summitY + 4, y + edge * 8) * 0.25,
       );
       const sand = 1 - smoothstep(SEA_LEVEL + BEACH_GRASS_START - 0.55, SEA_LEVEL + BEACH_GRASS_START + 1.1, y + edge * 0.45);
       const forestFloor = smoothstep(FOREST_THRESHOLD - 0.1, FOREST_THRESHOLD + 0.06, forest(x, z) + edge * 0.05);

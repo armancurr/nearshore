@@ -1,5 +1,6 @@
 import { createCollisionWorld, type CollisionWorld, type StaticBox, type StaticCylinder } from './collision.ts';
 import { parkBike, type BikeState } from './bike.ts';
+import { placeHorses, type HorseState } from './horse.ts';
 import { planMarina, type MarinaLayout } from './marina.ts';
 import { createRng } from './rng.ts';
 import { deriveSeed } from './noise.ts';
@@ -48,7 +49,15 @@ export interface MatchWorld {
   readonly places: readonly Place[];
   /** Lagoon boulders and driftwood. */
   readonly shore: readonly ShorePiece[];
+  /** Horses beside the paths, where they're left at the start. */
+  readonly horses: readonly IslandHorse[];
   readonly collision: CollisionWorld;
+}
+
+export interface IslandHorse {
+  /** Index into `archipelago.islands`. */
+  readonly island: number;
+  readonly state: HorseState;
 }
 
 export interface Marina {
@@ -127,6 +136,11 @@ export function createMatchWorld(
     const layout = planMarina(island.terrain);
     if (layout) marinas.push({ island: island.index, layout, bike: features.bikes ? parkBike(island.terrain, layout, spawnPoints(island.terrain)) : null });
   }
+  const horses: IslandHorse[] = features.horses
+    ? archipelago.islands.flatMap((island) =>
+        placeHorses(island.terrain, island.terrain.trails.trails, deriveSeed(island.terrain.seed, 41)).map((state) => ({ island: island.index, state })),
+      )
+    : [];
   // Places keep away from the escape pads (all slots, used or not), piers, trailheads and the wreck's boardwalk.
   const avoid: Clearing[] = [];
   for (const island of archipelago.islands) {
@@ -138,6 +152,7 @@ export function createMatchWorld(
     avoid.push({ x: m.layout.foot.x, z: m.layout.foot.z, radius: 10 });
     if (m.bike) avoid.push({ x: m.bike.x, z: m.bike.z, radius: 3 });
   }
+  for (const h of horses) avoid.push({ x: h.state.x, z: h.state.z, radius: 4 });
   const kinds = (Object.keys(PLACE_KINDS) as PlaceKind[]).filter((k) => (k === 'rock_shelter' ? features.rockShelters : features.buildings));
   const places = planPlaces(archipelago, avoid, kinds);
 
@@ -154,6 +169,7 @@ export function createMatchWorld(
     if (layout) cleared.push({ x: layout.foot.x - layout.dirX * 3, z: layout.foot.z - layout.dirZ * 3, radius: 6 });
     const bike = marinas.find((m) => m.island === island.index)?.bike;
     if (bike) cleared.push({ x: bike.x, z: bike.z, radius: 3.5 });
+    for (const h of horses) if (h.island === island.index) cleared.push({ x: h.state.x, z: h.state.z, radius: 4 });
     for (const p of places) {
       if (p.island !== island.index) continue;
       const [hx, hz] = PLACE_KINDS[p.kind].half;
@@ -191,5 +207,5 @@ export function createMatchWorld(
     [...solids, ...sites.flatMap((s) => s.cylinders), ...places.flatMap((p) => p.cylinders), ...shore.cylinders],
     boxes,
   );
-  return { archipelago, sites, clearings, spawns, marinas, places, shore: shore.pieces, collision };
+  return { archipelago, sites, clearings, spawns, marinas, places, shore: shore.pieces, horses, collision };
 }

@@ -3,35 +3,41 @@ import {
   BIKE,
   BOAT,
   createBoat,
+  dismountHorse,
   dismountPoint,
   disembarkPoint,
+  HORSE,
   JET_SKI,
   SEA_LEVEL,
   stepBike,
   stepBoat,
+  stepHorse,
   type Archipelago,
   type BikeState,
   type BoatState,
   type CollisionWorld,
+  type HorseState,
   type Hull,
+  type IslandHorse,
   type Marina,
   type Vec3,
   type WorldFeatures,
 } from '@nearshore/sim';
 import type { Palette } from '../theme/palette.ts';
 import { createRider, type RiderPose } from './avatars.ts';
+import { HorseRig, type HorseModel } from './horses.ts';
 import { cloneModel, type MarinaModels } from './marina.ts';
 import { swellHeight } from './water.ts';
 
 /**
- * Everything you can drive (§Phase 5, Phase 10): each island's old
- * motorboat and jet ski at its pier and its dirt bike at the top of the
- * beach. Steps the one being driven, places every one each frame (riding the
+ * Everything you can drive or ride (§Phase 5, Phase 10): each island's old
+ * motorboat and jet ski at its pier, its dirt bike at the top of the beach,
+ * and the horses grazing beside its paths. Steps the one being driven, places every one each frame (riding the
  * swell, or leaning into turns on the ground), and says where the driver
  * sits and where they step off. Vehicles stay wherever they're left.
  */
 
-export type VehicleKind = 'boat' | 'jet_ski' | 'bike';
+export type VehicleKind = 'boat' | 'jet_ski' | 'bike' | 'horse';
 
 interface Common {
   /** Index into `vehicles.list`. */
@@ -55,7 +61,14 @@ export interface LandVehicle extends Common {
   prev: BikeState;
 }
 
-export type Vehicle = WaterVehicle | LandVehicle;
+export interface HorseVehicle extends Common {
+  readonly kind: 'horse';
+  readonly rig: HorseRig;
+  state: HorseState;
+  prev: HorseState;
+}
+
+export type Vehicle = WaterVehicle | LandVehicle | HorseVehicle;
 
 interface VehicleKindSpec {
   readonly model: string;
@@ -66,7 +79,8 @@ interface VehicleKindSpec {
   readonly leave: string;
   /** How close you have to be to get on. */
   readonly reach: number;
-  readonly rider: RiderPose;
+  /** The stand-in driver figure; a horse's rider is the player's own body instead. */
+  readonly rider?: RiderPose;
 }
 
 /** Per kind: the model, where the driver sits (x right, y up, z toward the back), the chase camera, the prompt. */
@@ -126,6 +140,16 @@ export const VEHICLE_KINDS = {
       foot: [0.2, 0.42, 0.16],
     },
   },
+  horse: {
+    model: 'horse',
+    // The saddle moves with the back; `seat` asks the horse.
+    seat: new THREE.Vector3(0, 1.6, -0.28),
+    chase: { distance: 6.2, lookHeight: 2.1 },
+    name: 'the horse',
+    board: 'Ride the horse',
+    leave: 'Get off the horse',
+    reach: 2.8,
+  },
 } as const satisfies Record<VehicleKind, VehicleKindSpec>;
 
 /** A parked bike leans on its stand (rad, toward its left). */
@@ -176,6 +200,8 @@ export function createVehicles(
   archipelago: Archipelago,
   palette: Palette,
   features: Pick<WorldFeatures, 'motorboats' | 'jetSkis'>,
+  horses: readonly IslandHorse[] = [],
+  horseModel: HorseModel | null = null,
 ) {
   const group = new THREE.Group();
   group.name = 'vehicles';
@@ -209,11 +235,18 @@ export function createVehicles(
     a.roll = STAND_LEAN;
     list.push({ kind: 'bike', index: list.length, island: m.island, object: object('bike'), attitude: a, state: m.bike, prev: m.bike });
   }
+  for (const h of horseModel ? horses : []) {
+    const rig = new HorseRig(horseModel!, list.length);
+    group.add(rig.root);
+    list.push({ kind: 'horse', index: list.length, island: h.island, object: rig.root, rig, attitude: attitude(), state: h.state, prev: h.state });
+  }
 
   // One rider per kind, moved onto whichever vehicle is being driven.
-  const riders = Object.fromEntries(
-    (Object.keys(VEHICLE_KINDS) as VehicleKind[]).map((k) => [k, createRider(palette, VEHICLE_KINDS[k].rider)]),
-  ) as Record<VehicleKind, THREE.Group>;
+  const riders: Partial<Record<VehicleKind, THREE.Group>> = {};
+  for (const k of Object.keys(VEHICLE_KINDS) as VehicleKind[]) {
+    const spec: VehicleKindSpec = VEHICLE_KINDS[k];
+    if (spec.rider) riders[k] = createRider(palette, spec.rider);
+  }
   let riding: Vehicle | null = null;
 
   const q = new THREE.Quaternion();
@@ -278,17 +311,42 @@ export function createVehicles(
     v.object.quaternion.copy(q.setFromEuler(euler));
   }
 
+  function placeHorse(v: HorseVehicle, alpha: number, dt: number) {
+    const s = v.state;
+    const x = v.prev.x + (s.x - v.prev.x) * alpha;
+    const y = v.prev.y + (s.y - v.prev.y) * alpha;
+    const z = v.prev.z + (s.z - v.prev.z) * alpha;
+    const yaw = v.prev.yaw + (s.yaw - v.prev.yaw) * alpha;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    // Pitch with the ground between the fore and hind hooves; never rolls.
+    const front = archipelago.heightAt(x + fx * HORSE.reach, z + fz * HORSE.reach);
+    const rear = archipelago.heightAt(x - fx * HORSE.reach, z - fz * HORSE.reach);
+    const a = v.attitude;
+    const target = s.grounded ? Math.atan2(front - rear, HORSE.reach * 2) : a.pitch;
+    a.pitch += (THREE.MathUtils.clamp(target, -0.5, 0.5) - a.pitch) * (1 - Math.exp(-8 * dt));
+    v.object.position.set(x, y, z);
+    euler.set(a.pitch, yaw, 0);
+    v.object.quaternion.copy(q.setFromEuler(euler));
+    v.rig.update(dt, s.speed);
+  }
+
   return {
     group,
     list,
     /** The rider figures (parked off-scene until someone drives), for shader warm-up. */
-    riders: Object.values(riders),
+    riders: Object.values(riders).filter((r): r is THREE.Group => r !== undefined),
     /** One fixed step: the driven vehicle takes the input, the rest coast to a stop where they are. */
-    step(world: CollisionWorld, driving: Vehicle | null, input: { throttle: number; steer: number }, dt: number, speedScale = 1) {
+    step(world: CollisionWorld, driving: Vehicle | null, input: { throttle: number; steer: number; sprint?: boolean }, dt: number, speedScale = 1) {
       const idle = { throttle: 0, steer: 0 };
       for (const v of list) {
         const mine = v === driving;
-        if (v.kind === 'bike') {
+        if (v.kind === 'horse') {
+          v.prev = v.state;
+          if (mine || v.state.speed !== 0 || !v.state.grounded) {
+            v.state = stepHorse(world, v.state, mine ? { ...input, sprint: input.sprint ?? false } : { ...idle, sprint: false }, dt);
+          }
+        } else if (v.kind === 'bike') {
           v.prev = v.state;
           if (mine || v.state.speed !== 0 || !v.state.grounded) v.state = stepBike(world, v.state, mine ? input : idle, dt);
         } else {
@@ -300,28 +358,36 @@ export function createVehicles(
     /** Places every vehicle for this frame, interpolated between steps. */
     update(alpha: number, dt: number, seconds: number, camera: THREE.Vector3, driving: Vehicle | null, swell = 1) {
       if (driving !== riding) {
-        if (riding) riding.object.remove(riders[riding.kind]);
-        if (driving) driving.object.add(riders[driving.kind]);
+        const off = riding && riders[riding.kind];
+        if (riding && off) riding.object.remove(off);
+        const on = driving && riders[driving.kind];
+        if (driving && on) driving.object.add(on);
         riding = driving;
       }
       for (const v of list) {
-        if (v.kind === 'bike') placeOnGround(v, alpha, dt, v === driving);
+        if (v.kind === 'horse') placeHorse(v, alpha, dt);
+        else if (v.kind === 'bike') placeOnGround(v, alpha, dt, v === driving);
         else placeOnWater(v, alpha, dt, seconds, camera, swell);
       }
     },
     /** World position of the driver's seat. */
     seat(v: Vehicle, out: THREE.Vector3): THREE.Vector3 {
+      if (v.kind === 'horse') return v.rig.saddle(out);
       return out.copy(VEHICLE_KINDS[v.kind].seat).applyQuaternion(v.object.quaternion).add(v.object.position);
     },
-    /** Where the driver ends up stepping off. A bike is braked to a stop first; boats drift on. */
+    /** Where the driver ends up stepping off. A bike or a horse is brought to a stop first; boats drift on. */
     leave(world: CollisionWorld, v: Vehicle): Vec3 {
+      if (v.kind === 'horse') {
+        v.state = { ...v.state, speed: 0 };
+        return dismountHorse(world, v.state);
+      }
       if (v.kind !== 'bike') return disembarkPoint(world, v.state, v.hull);
       v.state = { ...v.state, speed: 0, steer: 0 };
       return dismountPoint(world, v.state);
     },
     /** Length of the vehicle, for aim points along it. */
     length(v: Vehicle): number {
-      return v.kind === 'bike' ? BIKE.length : v.hull.length;
+      return v.kind === 'horse' ? HORSE.length : v.kind === 'bike' ? BIKE.length : v.hull.length;
     },
   };
 }

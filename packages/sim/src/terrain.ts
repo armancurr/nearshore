@@ -11,6 +11,7 @@ import {
 } from './erosion.ts';
 import { carveTrails, DEFAULT_TRAILS, planTrails, type TrailNetwork, type TrailParams } from './trails.ts';
 import { createForestField, FOREST_THRESHOLD } from './scatter.ts';
+import { createMassif, type Massif, type MassifParams } from './massif.ts';
 
 /**
  * Island heightmap (§3: one template, varied per island by noise). Pure and
@@ -56,6 +57,13 @@ export interface IslandParams {
   lagoon?: LagoonParams | undefined;
   /** A level clearing deep in the forest (canopy slot). */
   canopy?: { radius: number; blend: number } | undefined;
+  /**
+   * A tall mountain of unclimbable cliff tiers in the middle, reached only by
+   * the paths cut into it (replaces the planned trail network).
+   */
+  massif?: MassifParams | undefined;
+  /** Where the beach ends and the land is at full height, in normalized coast distance (defaults to `BEACH`). */
+  beach?: { back: number; landFull: number } | undefined;
 }
 
 export interface CliffParams {
@@ -202,7 +210,9 @@ export function generateIsland(
   // 1. Shape on the coarse grid, then erosion.
   const shapeRes = params.shapeResolution;
   const shapeCell = size / (shapeRes - 1);
-  const shape = islandShape(seed, params, shapeRes, shapeCell, origin);
+  // A massif's mountain goes into the shape, so it erodes like any hill; its cliffs come after.
+  const massif = params.massif ? createMassif(deriveSeed(seed, 14), params.massif) : null;
+  const shape = islandShape(seed, params, shapeRes, shapeCell, origin, massif);
   const uneroded = shape.slice();
   erode(shape, shapeRes, deriveSeed(seed, 6), params.erosion);
   // Erosion shapes the hills; the beach and seabed keep their smooth shape,
@@ -249,8 +259,11 @@ export function generateIsland(
     }
   }
 
+  // 3b. The massif's cliff bands, after erosion so they stay sheer.
+  if (massif) massif.raise(heights, res, cellSize, origin);
+
   // 4. Level pads for escape sites, before the trails, so trails climb onto them.
-  const summit = flattenPad(heights, res, cellSize, origin, params.summitPad.radius, params.summitPad.blend);
+  const summit = flattenPad(heights, res, cellSize, origin, params.summitPad.radius, params.summitPad.blend, massif?.center);
   let cliff: (SiteSlot & { yaw: number }) | null = null;
   if (params.cliff) {
     const at = cliffPadCenter(params, params.cliff, cliffAngle, coast);
@@ -267,13 +280,10 @@ export function generateIsland(
   // 5. Trails, planned on the uncut ground and then cut in: beaches to the
   //    summit, branches to the other peaks and to every escape slot.
   const destinations = [cliff, canopy, lagoon?.shore].filter((d): d is { x: number; y: number; z: number } => d !== null && d !== undefined);
-  const localTrails = planTrails(
-    createGridSampler(heights, res, cellSize, origin),
-    size,
-    deriveSeed(seed, 8),
-    params.trails,
-    destinations,
-  );
+  const ground = createGridSampler(heights, res, cellSize, origin);
+  const localTrails = massif
+    ? massif.planTrails(ground, summit, size, deriveSeed(seed, 8), params.trails)
+    : planTrails(ground, size, deriveSeed(seed, 8), params.trails, destinations);
   const trailDistance = carveTrails(
     heights,
     res,
@@ -282,6 +292,7 @@ export function generateIsland(
     localTrails.trails,
     params.trails,
     TRAIL_DISTANCE_MAX,
+    massif ? (x, z) => massif.bankSlopeAt(x, z, params.trails.bankSlope) : undefined,
   );
 
   // 6. Into world space.
@@ -590,8 +601,10 @@ function islandShape(
   res: number,
   cellSize: number,
   origin: number,
+  massif: Massif | null,
 ): Float32Array {
   const { radius } = params;
+  const beachShape = { ...BEACH, ...params.beach };
   const coastNoise = createNoise2D(deriveSeed(seed, 1));
   const hillNoise = createNoise2D(deriveSeed(seed, 2));
   const ridgeNoise = createNoise2D(deriveSeed(seed, 3));
@@ -623,12 +636,13 @@ function islandShape(
       const landHeight =
         params.baseHeight +
         hills * params.hillHeight * inland +
-        params.peakHeight * peak * (0.75 + 0.25 * ridged * ridged);
+        params.peakHeight * peak * (0.75 + 0.25 * ridged * ridged) +
+        (massif ? massif.base(x, z) : 0);
       // The seabed shelves up to the waterline, then a wide sand beach rises
       // gently to its back edge, then the land climbs away from it.
-      const beach = BEACH.top * smoothstep(BEACH.waterline, BEACH.back, rn);
+      const beach = BEACH.top * smoothstep(BEACH.waterline, beachShape.back, rn);
       const coastY = lerp(-params.seabedDepth, beach, smoothstep(BEACH.waterline + 0.12, BEACH.waterline, rn));
-      heights[iz * res + ix] = lerp(coastY, landHeight, smoothstep(BEACH.back + 0.04, BEACH.landFull, rn));
+      heights[iz * res + ix] = lerp(coastY, landHeight, smoothstep(beachShape.back + 0.04, beachShape.landFull, rn));
     }
   }
   return heights;

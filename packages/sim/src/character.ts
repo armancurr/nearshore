@@ -116,17 +116,19 @@ export function stepCharacter(world: CollisionWorld, s: CharacterState, input: C
     const pz = z;
     x += wantX / steps;
     z += wantZ / steps;
-    // Too steep to walk up: stay put on this sub-step.
-    if (grounded || mode === 'swim') {
-      const before = world.ground.heightAt(px, pz);
-      const after = world.ground.heightAt(x, z);
-      const steep = after > Math.max(before, mode === 'swim' ? s.y : before) + 1e-3 &&
-        world.ground.slopeAt(x, z) > climbLimit;
-      if (steep || (mode === 'swim' && after > s.y + P.stepHeight)) {
-        x = px;
-        z = pz;
-        continue;
-      }
+    // Too steep to walk up: stay put on this sub-step. In the air too, while
+    // the face is within reach of the feet, or jumping at a cliff would land
+    // you a little higher up it every time.
+    const airborne = !grounded && mode !== 'swim';
+    const before = world.ground.heightAt(px, pz);
+    const after = world.ground.heightAt(x, z);
+    const rising = airborne
+      ? after > before + 1e-3 && after > s.y - 1
+      : after > Math.max(before, mode === 'swim' ? s.y : before) + 1e-3;
+    if ((rising && world.ground.slopeAt(x, z) > climbLimit) || (mode === 'swim' && after > s.y + P.stepHeight)) {
+      x = px;
+      z = pz;
+      continue;
     }
     ({ x, z } = resolveWalls(world, x, z, s.y));
   }

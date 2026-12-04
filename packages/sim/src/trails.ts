@@ -149,6 +149,41 @@ export function planTrails(
   };
 }
 
+export interface TrailRouter {
+  /**
+   * Least-cost walking route from the nearest of `from` to `to` (both
+   * snapped to the planning grid), as grid points from the reached source to
+   * `to`; null if there is none. Routes prefer trail already marked.
+   */
+  route(from: readonly { x: number; z: number }[], to: { x: number; z: number }): { x: number; z: number }[] | null;
+  /** Marks a laid trail, so later routes are drawn to share it. */
+  mark(points: readonly { x: number; z: number }[]): void;
+}
+
+/** The trail planner's grid search on its own, for networks laid out by hand (a massif's paths). */
+export function createTrailRouter(heightAt: HeightAt, size: number, p: TrailParams): TrailRouter {
+  const n = Math.floor(size / p.gridSpacing) + 1;
+  const origin = -size / 2;
+  const h = new Float32Array(n * n);
+  for (let iz = 0; iz < n; iz++) {
+    for (let ix = 0; ix < n; ix++) h[iz * n + ix] = heightAt(origin + ix * p.gridSpacing, origin + iz * p.gridSpacing);
+  }
+  const grid: Grid = { n, spacing: p.gridSpacing, origin, h };
+  const onNetwork = new Uint8Array(n * n);
+  const node = (q: { x: number; z: number }) =>
+    clamp(Math.round((q.z - origin) / p.gridSpacing), 1, n - 2) * n + clamp(Math.round((q.x - origin) / p.gridSpacing), 1, n - 2);
+  const world = (i: number) => ({ x: origin + (i % n) * p.gridSpacing, z: origin + Math.floor(i / n) * p.gridSpacing });
+  return {
+    route(from, to) {
+      const path = shortestPath(grid, [...new Set(from.map(node))], node(to), p, onNetwork);
+      return path ? path.map(world) : null;
+    },
+    mark(points) {
+      for (const q of points) onNetwork[node(q)] = 1;
+    },
+  };
+}
+
 /** Grid node nearest to a point that is reachable land, searching outward a little. */
 function nearestConnected(grid: Grid, connected: Uint8Array, at: { x: number; z: number }): number | null {
   const { n, spacing, origin } = grid;
@@ -393,7 +428,7 @@ function shortestPath(
 }
 
 /** Corner cutting that keeps both endpoints. */
-function chaikin(pts: { x: number; z: number }[], iterations: number): { x: number; z: number }[] {
+export function chaikin(pts: { x: number; z: number }[], iterations: number): { x: number; z: number }[] {
   let cur = pts;
   for (let k = 0; k < iterations && cur.length > 2; k++) {
     const next = [cur[0]!];
@@ -410,7 +445,7 @@ function chaikin(pts: { x: number; z: number }[], iterations: number): { x: numb
 }
 
 /** Evenly spaced points along a polyline. */
-function resample(pts: { x: number; z: number }[], step: number): { x: number; z: number }[] {
+export function resample(pts: { x: number; z: number }[], step: number): { x: number; z: number }[] {
   const out = [pts[0]!];
   let carry = 0;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -437,7 +472,7 @@ function resample(pts: { x: number; z: number }[], step: number): { x: number; z
  * bump (cutting through crests, filling dips). Both ends stay on the ground
  * (or on the trail they join), so the summit isn't dug out.
  */
-function profile(
+export function profile(
   pts: { x: number; z: number }[],
   heightAt: HeightAt,
   startPin: number | null,
@@ -477,6 +512,8 @@ export function carveTrails(
   trails: readonly Trail[],
   p: TrailParams,
   maxDistance: number,
+  /** Bank slope by position, where it isn't `p.bankSlope` everywhere (cliff ledges). */
+  bankSlopeAt?: (x: number, z: number) => number,
 ): Float32Array {
   const dist = new Float32Array(res * res).fill(maxDistance);
   const tread = new Float32Array(res * res);
@@ -519,7 +556,8 @@ export function carveTrails(
       heights[i] = t;
       continue;
     }
-    const reach = (d - inner) * p.bankSlope;
+    const bank = bankSlopeAt ? bankSlopeAt(origin + (i % res) * cellSize, origin + Math.floor(i / res) * cellSize) : p.bankSlope;
+    const reach = (d - inner) * bank;
     heights[i] = clamp(heights[i]!, t - reach, t + reach);
   }
   return dist;

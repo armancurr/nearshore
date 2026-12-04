@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { generateArchipelago } from './archipelago.ts';
+import { generateArchipelago, ISLANDS, PARKED_ISLANDS } from './archipelago.ts';
+
+/** Every island, parked ones too: these features need more than one island. */
+const EVERY_ISLAND = [...ISLANDS, ...PARKED_ISLANDS];
 import { planShore, SHORE } from './shore.ts';
 import { SEA_LEVEL } from './terrain.ts';
 
 describe('shore dressing', () => {
   for (const seed of [1, 2, 3]) {
-    const archipelago = generateArchipelago(seed);
+    const archipelago = generateArchipelago(seed, EVERY_ISLAND);
     const shore = planShore(archipelago, []);
 
     it(`rings each lagoon with rocks and washes up driftwood (seed ${seed})`, () => {
@@ -35,12 +38,12 @@ describe('shore dressing', () => {
     });
 
     it(`is the same for the same seed (seed ${seed})`, () => {
-      expect(planShore(generateArchipelago(seed), [])).toEqual(shore);
+      expect(planShore(generateArchipelago(seed, EVERY_ISLAND), [])).toEqual(shore);
     });
   }
 
   it('keeps clear of what it should avoid', () => {
-    const archipelago = generateArchipelago(1);
+    const archipelago = generateArchipelago(1, EVERY_ISLAND);
     const lagoon = archipelago.islands.find((i) => i.terrain.sites.lagoon)!.terrain.sites.lagoon!;
     const avoid = [{ x: lagoon.x, z: lagoon.z, radius: 400 }];
     const near = planShore(archipelago, avoid).pieces.filter((p) => Math.hypot(p.x - lagoon.x, p.z - lagoon.z) < 400);

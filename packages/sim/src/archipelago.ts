@@ -10,6 +10,7 @@ import {
   type Vec3,
 } from './terrain.ts';
 import { DEFAULT_TRAILS } from './trails.ts';
+import { DEFAULT_MASSIF } from './massif.ts';
 
 /**
  * The archipelago (§3): a handful of islands from the one template, each
@@ -33,20 +34,44 @@ export const OPEN_SEA_DEPTH = DEFAULT_ISLAND.seabedDepth;
 
 const sized = (size: number) => ({ size, resolution: size + 1, shapeResolution: size / 2 + 1 });
 
-export const ISLANDS: readonly IslandSpec[] = [
-  {
-    // The big one: the highest peak, with the space station on top.
-    id: 'ashpeak',
-    name: 'Ashpeak',
-    center: { x: 0, z: 0 },
-    params: DEFAULT_ISLAND,
-    vegetation: 'jungle',
+/**
+ * The big one: a ~250 m mountain of sheer cliff tiers inside a ring of beach
+ * and forest. Three paths leave the beach from three sides, each climbs the
+ * lowest cliff on its own ledge, they meet on the Shelf's ring road, and one
+ * main path spirals on up to the summit pad (the space station's slot).
+ */
+export const ASHPEAK: IslandSpec = {
+  id: 'ashpeak',
+  name: 'Ashpeak',
+  center: { x: 0, z: 0 },
+  params: {
+    ...DEFAULT_ISLAND,
+    ...sized(1024),
+    radius: 380,
+    coastWarp: 0.18,
+    hillHeight: 9,
+    peakHeight: 0,
+    beach: { back: 0.87, landFull: 0.8 },
+    summitPad: { radius: 16, blend: 12 },
+    trails: { ...DEFAULT_TRAILS, trailheads: DEFAULT_MASSIF.paths, extraPeaks: 0 },
+    massif: DEFAULT_MASSIF,
   },
+  vegetation: 'jungle',
+};
+
+/** The islands in play. Only Ashpeak for now, while it's built out. */
+export const ISLANDS: readonly IslandSpec[] = [ASHPEAK];
+
+/**
+ * Parked islands, out of play while Ashpeak is built out (add them back to
+ * ISLANDS to bring them back). Moved out past the bigger Ashpeak.
+ */
+export const PARKED_ISLANDS: readonly IslandSpec[] = [
   {
     // A long grassy ridge: the radio mast's hilltop.
     id: 'harrow',
     name: 'Harrow Ridge',
-    center: { x: 640, z: -150 },
+    center: { x: 900, z: -200 },
     params: {
       ...DEFAULT_ISLAND,
       ...sized(500),
@@ -63,7 +88,7 @@ export const ISLANDS: readonly IslandSpec[] = [
     // Low and lush: a lagoon on one side, the canopy labs in the forest.
     id: 'glasswater',
     name: 'Glasswater',
-    center: { x: -110, z: -640 },
+    center: { x: -150, z: -900 },
     params: {
       ...DEFAULT_ISLAND,
       ...sized(480),
@@ -83,7 +108,7 @@ export const ISLANDS: readonly IslandSpec[] = [
     // Sheer sea cliffs on one side: the silo is sunk into the cliff top.
     id: 'gullcliff',
     name: 'Gullcliff',
-    center: { x: -650, z: 140 },
+    center: { x: -920, z: 180 },
     params: {
       ...DEFAULT_ISLAND,
       ...sized(540),

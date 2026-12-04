@@ -19,6 +19,8 @@ export interface WorldFeatures {
   readonly jetSkis: boolean;
   /** The dirt bike by each island's trailhead. */
   readonly bikes: boolean;
+  /** Saddled horses beside the paths, to ride. */
+  readonly horses: boolean;
 }
 
 export const ALL_FEATURES: WorldFeatures = {
@@ -29,6 +31,7 @@ export const ALL_FEATURES: WorldFeatures = {
   motorboats: true,
   jetSkis: true,
   bikes: true,
+  horses: true,
 };
 
 /** This build's world. */
@@ -40,4 +43,5 @@ export const WORLD_FEATURES: WorldFeatures = {
   motorboats: true,
   jetSkis: true,
   bikes: false,
+  horses: true,
 };

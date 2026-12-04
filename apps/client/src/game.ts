@@ -37,6 +37,8 @@ import { PlayerController } from './player/controller.ts';
 import { INTERPOLATION_DELAY_MS, joinMatch, type NetGame } from './net/net-game.ts';
 import { matchSocketUrl } from './net/session.ts';
 import { createAvatars } from './world/avatars.ts';
+import { Character, loadCharacterModels } from './world/characters.ts';
+import { createCompanion } from './world/companion.ts';
 import type { Hud } from './hud/hud.ts';
 import type { GraphicsSettings } from './hud/graphics-settings.ts';
 import { palette } from './theme/palette.ts';
@@ -52,6 +54,7 @@ import { loadSoloArchipelago } from './world/world-cache.ts';
 import { GROUND_DETAIL_LAYER } from './render/layers.ts';
 import { createPiers, loadMarinaModels } from './world/marina.ts';
 import { createVehicles, VEHICLE_KINDS, type Vehicle } from './world/vehicles.ts';
+import { loadHorseModel } from './world/horses.ts';
 import { warmUp } from './render/warmup.ts';
 import { createFrameMetrics } from './render/frame-metrics.ts';
 import { benchmarkView } from './render/benchmark-view.ts';
@@ -77,6 +80,10 @@ const LIFTOFF_WATCH = 7;
 const DOCK_WATCH = 6.5;
 /** Debug time scales, cycled with [ and ]. */
 const TIME_SCALES = [1, 5, 20, 60] as const;
+/** Over-the-shoulder camera (V): pivot height above the feet, distance back, offset right, pitch limits. */
+const SHOULDER = { height: 1.55, distance: 3.4, side: 0.55, minPitch: -1.1, maxPitch: 0.75 };
+/** Height of a vehicle's aim points above its origin: the deck, the seat, a horse's barrel. */
+const aimHeightOf = (v: Vehicle) => (v.kind === 'boat' ? 1.2 : v.kind === 'horse' ? 1.1 : 0.7);
 /** Chase camera while driving: pitch limits (distance and height are per vehicle, world/vehicles.ts). */
 const CHASE = { minPitch: -0.85, maxPitch: 0.2 } as const;
 /** Seconds without mouse/stick look before the chase camera swings back behind the vehicle. */
@@ -85,7 +92,7 @@ const CHASE_RECENTER_DELAY = 1.2;
  * Title screen: the camera circles the main island from above until the first
  * start. Distance and height from the island's middle (m), seconds per turn.
  */
-const TITLE_ORBIT = { radius: 350, height: 170, lookHeight: 10, period: 150 } as const;
+const TITLE_ORBIT = { radius: 640, height: 340, lookHeight: 70, period: 180 } as const;
 /** Then it flies down into the player's eyes over this many seconds. */
 const TITLE_DESCENT = 1.6;
 /** The title view is lit as at this match minute (morning sun), easing back to the real clock on the way down. */
@@ -217,13 +224,15 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   scene.add(shoreBirds.group);
 
   hud.setLoading('Loading the world');
-  const [terrainTextures, plantModels, rockModels, treeModels, itemModels, marinaModels] = await Promise.all([
+  const [terrainTextures, plantModels, rockModels, treeModels, itemModels, marinaModels, characterModels, horseModel] = await Promise.all([
     loadTerrainTextures(anisotropy, quality.detail),
     loadNatureModels(PLANTS_URL, anisotropy),
     loadNatureModels(quality.detail ? ULTRA_ROCKS_URL : ROCKS_URL, anisotropy),
     loadNatureModels(TREES_URL, anisotropy),
     loadItemModels(content.items, palette, anisotropy),
     loadMarinaModels(anisotropy),
+    loadCharacterModels(anisotropy),
+    world.horses.length > 0 ? loadHorseModel(anisotropy) : Promise.resolve(null),
   ]);
   const terrainSurface = createTerrainMaterial(terrainTextures, palette, quality.detail);
   const { lodScale, drawScale } = quality;
@@ -249,10 +258,17 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const placesView = createPlaces(world.places, palette, itemModels, rockModels, scans);
   scene.add(createShore(world.shore, rockModels, scans));
   scene.add(placesView.group);
-  const vehicles = createVehicles(world.marinas, marinaModels, archipelago, palette, features);
+  const vehicles = createVehicles(world.marinas, marinaModels, archipelago, palette, features, world.horses, horseModel);
   scene.add(vehicles.group);
-  const avatars = createAvatars(palette);
+  const avatars = createAvatars(characterModels);
   scene.add(avatars.group);
+  // Your own body: seen over the shoulder (V) and on horseback; first person hides it.
+  const me = new Character(characterModels[(net?.seat ?? 0) % characterModels.length]!);
+  me.root.visible = false;
+  scene.add(me.root);
+  // Solo: player 2 walks the path by your spawn (online the other players are real).
+  const companion = net ? null : createCompanion(characterModels[1 % characterModels.length]!, archipelago, spawn);
+  if (companion) scene.add(companion.root);
 
   const icons = renderItemIcons(itemModels, content.items, palette);
   const worldItems = createWorldItemsView(archipelago, itemModels);
@@ -406,7 +422,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           const { end, dirX, dirZ } = m.layout;
           player.teleport({ x: end.x - dirX * 4, y: end.y, z: end.z - dirZ * 4 });
           // Face the moored boat.
-          const boat = vehicles.list.find((v) => v.island === m.island && v.kind !== 'bike')?.state ?? { x: end.x + dirX * 4, z: end.z + dirZ * 4 };
+          const boat = vehicles.list.find((v) => v.island === m.island && (v.kind === 'boat' || v.kind === 'jet_ski'))?.state ?? { x: end.x + dirX * 4, z: end.z + dirZ * 4 };
           const dx = boat.x - (end.x - dirX * 4);
           const dz = boat.z - (end.z - dirZ * 4);
           player.yaw = Math.atan2(-dx, -dz);
@@ -428,7 +444,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           const dz = v.state.z - at.z;
           player.yaw = Math.atan2(-dx, -dz);
           // Look at its seat.
-          player.pitch = Math.atan2(v.object.position.y + 0.7 - (at.y + PLAYER_MOVEMENT.eyeHeight), Math.hypot(dx, dz));
+          player.pitch = Math.atan2(v.object.position.y + aimHeightOf(v) - (at.y + PLAYER_MOVEMENT.eyeHeight), Math.hypot(dx, dz));
         },
         /** This match's escapes: where they are. */
         sites: () => escapes.entries.map((e) => ({ escape: e.def.id, island: e.island, ...e.site.center })),
@@ -530,6 +546,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   let wakeSource: Vehicle | 'swimmer' | null = null;
   let lookIdle = 0;
   const chaseTarget = new THREE.Vector3();
+  /** Over-the-shoulder view (V) instead of first person. */
+  let thirdPerson = false;
+  const shoulderTarget = new THREE.Vector3();
+  const riderHips = new THREE.Vector3();
   function board(index: number) {
     const v = vehicles.list[index];
     if (!v || net) return;
@@ -550,7 +570,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
   const vehicleTargets: Interactable[] = vehicles.list.flatMap((v) => {
     const length = vehicles.length(v);
     const kind = VEHICLE_KINDS[v.kind];
-    const height = v.kind === 'boat' ? 1.2 : 0.7;
+    const height = aimHeightOf(v);
     return [-0.4, -0.2, 0, 0.2, 0.4].map(
       (f): Interactable => ({
         get x() {
@@ -653,6 +673,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     }
     const profiling = hud.debugVisible;
     if (input.pressed('map') && !ended && started) map.setOpen(!map.open);
+    if (input.pressed('camera') && started) thirdPerson = !thirdPerson;
     if (net) timeScaleIndex = 0;
     else if (input.pressed('debugTimeFaster')) timeScaleIndex = Math.min(timeScaleIndex + 1, TIME_SCALES.length - 1);
     if (!net && input.pressed('debugTimeSlower')) timeScaleIndex = Math.max(timeScaleIndex - 1, 0);
@@ -665,6 +686,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const launch = escapes.launching(elapsedMs);
     const toLiftoffMs = launch?.remainingMs ?? null;
     const aboard = launch?.aboard ?? false;
+    // Your body: always on horseback, on foot only over the shoulder.
+    me.root.visible = started && !aboard && (driving?.kind === 'horse' || (thirdPerson && driving === null));
     const launchView = aboard ? launch?.entry.launchView : undefined;
     if (launchView && !launchView.active) {
       if (driving !== null) leaveVehicle();
@@ -685,7 +708,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
           const used = player.fixedStep({ move, sprint: input.held('sprint'), jump: input.consume('jump') });
           net?.recordInput(used, player.pitch);
         }
-        vehicles.step(world.collision, driving, { throttle: move.y, steer: move.x }, STEP, boatSpeedScale(weather));
+        vehicles.step(world.collision, driving, { throttle: move.y, steer: move.x, sprint: input.held('sprint') }, STEP, boatSpeedScale(weather));
         accumulator -= STEP;
       }
       vehicles.update(accumulator / STEP, dt, now / 1000, camera.position, driving, swellScale(weather));
@@ -694,14 +717,38 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
         if (!player.grounded || reducedMotion.matches || Math.abs(eyeHeight - feet.y) > 0.35) eyeHeight = feet.y;
         if (!Number.isFinite(eyeHeight)) eyeHeight = feet.y;
         eyeHeight = THREE.MathUtils.clamp(THREE.MathUtils.damp(eyeHeight, feet.y, 19, dt), feet.y - 0.09, feet.y + 0.09);
-        camera.position.set(feet.x, eyeHeight + PLAYER_MOVEMENT.eyeHeight, feet.z);
-        camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+        if (thirdPerson) {
+          // Over the right shoulder, pulled in where the ground behind would cut the view.
+          const pitch = THREE.MathUtils.clamp(player.pitch, SHOULDER.minPitch, SHOULDER.maxPitch);
+          const { yaw } = player;
+          shoulderTarget.set(feet.x, eyeHeight + SHOULDER.height, feet.z);
+          const back = Math.cos(pitch) * SHOULDER.distance;
+          camera.position.set(
+            shoulderTarget.x + Math.sin(yaw) * back + Math.cos(yaw) * SHOULDER.side,
+            shoulderTarget.y - Math.sin(pitch) * SHOULDER.distance,
+            shoulderTarget.z + Math.cos(yaw) * back - Math.sin(yaw) * SHOULDER.side,
+          );
+          camera.position.y = Math.max(camera.position.y, archipelago.heightAt(camera.position.x, camera.position.z) + 0.6);
+          camera.rotation.set(pitch, yaw, 0, 'YXZ');
+        } else {
+          camera.position.set(feet.x, eyeHeight + PLAYER_MOVEMENT.eyeHeight, feet.z);
+          camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+        }
+        me.root.position.set(feet.x, eyeHeight, feet.z);
+        me.root.rotation.set(0, player.yaw, 0);
+        me.update(dt, { speed: player.speed, grounded: player.grounded, swimming: player.mode === 'swim', pose: 'stand' });
       } else {
         eyeHeight = NaN;
         // Chase camera: orbit with the mouse, swing back behind the vehicle when the look is left alone.
         const vehicle = driving;
         const chase = VEHICLE_KINDS[vehicle.kind].chase;
         vehicles.seat(vehicle, feet);
+        if (vehicle.kind === 'horse') {
+          // Astride: hips on the saddle, turned and tipped with the horse.
+          me.root.quaternion.copy(vehicle.object.quaternion);
+          me.update(dt, { speed: 0, grounded: true, swimming: false, pose: 'ride' });
+          me.root.position.copy(feet).sub(me.pelvisOffset(riderHips));
+        }
         lookIdle = Math.abs(look.yaw) + Math.abs(look.pitch) > 1e-4 ? 0 : lookIdle + dt;
         if (lookIdle > CHASE_RECENTER_DELAY && Math.abs(vehicle.state.speed) > 1.5) {
           const behind = vehicle.state.yaw + (vehicle.state.speed < 0 ? Math.PI : 0);
@@ -803,7 +850,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     terrainSurface.updateWeather(seconds, swell, weather.rain, dt);
     water.update(camera, sky.lighting, seconds, swell, immersion);
 
-    const waterVehicle = driving && driving.kind !== 'bike' ? driving : null;
+    const waterVehicle = driving && (driving.kind === 'boat' || driving.kind === 'jet_ski') ? driving : null;
     const inWater = driving === null && feet.y < SEA_LEVEL - 0.12;
     const wake = waterVehicle ?? (inWater ? 'swimmer' : null);
     if (wake !== wakeSource) {
@@ -827,8 +874,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     footprints.update(feet, player.yaw, driving === null && !aboard && player.grounded && player.speed > 0.25, seconds);
     placesView.update(feet, dt);
     worldItems.update(camera.position);
+    companion?.update(dt);
     if (net) {
-      avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS));
+      avatars.update(net.remotes(net.session.serverNow() - INTERPOLATION_DELAY_MS), dt);
       hud.setPlayers(avatars.count + 1);
     }
 
@@ -857,7 +905,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: Hud, options: Ga
     const query = profiling && frameMetrics.beginRender(renderStart);
     try {
       renderer.render(scene, camera);
-      if (started && !benchmark && !aboard && driving === null) viewmodel.render(renderer);
+      if (started && !benchmark && !aboard && driving === null && !thirdPerson) viewmodel.render(renderer);
     } finally {
       if (query) frameMetrics.endRender();
     }

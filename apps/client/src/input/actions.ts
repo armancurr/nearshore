@@ -26,6 +26,7 @@ export const ACTIONS = [
   'map',
   'attack',
   'mount',
+  'camera',
   'pause',
   'debugOverlay',
   'debugTimeFaster',
@@ -91,6 +92,8 @@ export const DEFAULT_BINDINGS: Bindings = {
   map: [key('KeyM'), pad(PAD.dpadUp)],
   attack: [{ device: 'mouse', button: 0 }, pad(PAD.rt)],
   mount: [key('KeyF'), pad(PAD.y)],
+  // First person / over the shoulder.
+  camera: [key('KeyV')],
   pause: [pad(PAD.start)],
   debugOverlay: [key('F3'), key('Backquote')],
   debugTimeFaster: [key('BracketRight')],
